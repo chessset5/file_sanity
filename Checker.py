@@ -1,5 +1,6 @@
 import hashlib
 import os
+from concurrent.futures import ThreadPoolExecutor
 from decimal import ROUND_DOWN, Decimal
 from pathlib import Path
 
@@ -9,18 +10,19 @@ from dotenv import load_dotenv
 HASH_EXTENSIONS = (".blak3", ".sha256")
 BAR_WIDTH = 10
 SORT_ALPHABETICALLY = False
+BRAILLE_RAMP = "⠀⣀⣤⣶⣿"
+MAX_WORKERS = 32
 
 ws = Path(__file__).parent
 
 history_file = ws / ".checker.checked"
 added_file = ws / ".checker.added"
 missmatch_file = ws / ".checker.missmatch.csv"
+files_cache_file = ws / ".checker.files"
 
 for f in [history_file, added_file, missmatch_file]:
     if not f.exists():
         f.write_text("")
-
-BRAILLE_RAMP = "⠀⣀⣤⣶⣿"
 
 
 def render_braille_bar(
@@ -103,40 +105,94 @@ def get_file_size(file_path: str | Path) -> int:
     return path.stat().st_size
 
 
+def load_cached_files(
+    cache_path: Path,
+    followlinks: bool = False,
+    max_workers: int = MAX_WORKERS,
+) -> list[tuple[int, Path]]:
+    """Load candidate file paths from cache_path and verify existence in threads."""
+    raw_lines: list[str] = []
+    with open(cache_path, mode="r", encoding="utf-8") as rf:
+        for line in rf:
+            cleaned = line.rstrip("\r\n")
+            if cleaned:
+                raw_lines.append(cleaned)
+
+    def check_entry(raw_path: str) -> tuple[int, Path] | None:
+        path = Path(raw_path)
+        try:
+            if not followlinks and path.is_symlink():
+                return None
+            if not path.is_file():
+                return None
+            size = path.stat(follow_symlinks=followlinks).st_size
+            return (size, path)
+        except OSError:
+            return None
+
+    entries: list[tuple[int, Path]] = []
+    total = len(raw_lines)
+    completed = 0
+    last_len = 0
+
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        for result in executor.map(check_entry, raw_lines):
+            completed += 1
+            status = f"verifying stored files ({completed}/{total})..."
+            print(status.ljust(last_len), end="\r", flush=True)
+            last_len = len(status)
+            if result is not None:
+                entries.append(result)
+
+    if last_len:
+        print(" " * last_len, end="\r", flush=True)
+    print(flush=True)
+    return entries
+
+
 def walk_files(
     directory: str | Path,
     followlinks: bool = False,
     sort_alphabetically: bool = SORT_ALPHABETICALLY,
+    cache_path: Path = files_cache_file,
 ) -> list[tuple[int, Path]]:
-    """Walk a directory with os.walk() and yield paths sorted by size or name."""
+    """Walk a directory with os.walk() or load from cache_path, then sort."""
     root = Path(directory)
     if not root.is_dir():
         raise NotADirectoryError(f"Not a directory: {root}")
 
-    entries: list[tuple[int, Path]] = []
-    last_len = 0
+    if cache_path.exists():
+        print(f"reading from stored file ({cache_path.name})...", flush=True)
+        entries = load_cached_files(cache_path, followlinks=followlinks)
+    else:
+        entries = []
+        last_len = 0
 
-    for dirpath, _, filenames in os.walk(root, followlinks=followlinks):
-        base = Path(dirpath)
-        for filename in filenames:
-            file_path = base / filename
-            line = str(file_path)
-            padded = line.ljust(last_len)
-            last_len = len(line)
-            print(padded, flush=True, end="\r")
-            try:
-                if not followlinks and file_path.is_symlink():
+        for dirpath, _, filenames in os.walk(root, followlinks=followlinks):
+            base = Path(dirpath)
+            for filename in filenames:
+                file_path = base / filename
+                line = str(file_path)
+                padded = line.ljust(last_len)
+                last_len = len(line)
+                print(padded, flush=True, end="\r")
+                try:
+                    if not followlinks and file_path.is_symlink():
+                        continue
+                    size = file_path.stat(follow_symlinks=followlinks).st_size
+                    entries.append((size, file_path))
+                except OSError:
                     continue
-                size = file_path.stat(follow_symlinks=followlinks).st_size
-                entries.append((size, file_path))
-            except OSError:
-                continue
 
-    if last_len:
-        print(" " * last_len, flush=True, end="\r")
-    print(flush=True)
-    print("sorting...")
+        if last_len:
+            print(" " * last_len, flush=True, end="\r")
+        print(flush=True)
 
+        with open(cache_path, mode="w", encoding="utf-8") as wf:
+            for _, file_path in entries:
+                wf.write(f"{file_path}\n")
+
+    print("sorting...", flush=True)
     if sort_alphabetically:
         entries.sort(key=lambda item: str(item[1]).lower())
     else:
