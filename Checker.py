@@ -20,6 +20,27 @@ for f in [history_file, added_file, missmatch_file]:
     if not f.exists():
         f.write_text("")
 
+BRAILLE_RAMP = "⠀⣀⣤⣶⣿"
+
+
+def render_braille_bar(
+    read_bytes: int, total_bytes: int, width: int = BAR_WIDTH
+) -> str:
+    if total_bytes <= 0:
+        return BRAILLE_RAMP[-1] * width
+
+    ratio = max(0.0, min(1.0, read_bytes / total_bytes))
+    exact = ratio * width * (len(BRAILLE_RAMP) - 1)
+    full_cells = int(exact // (len(BRAILLE_RAMP) - 1))
+    remainder = int(exact % (len(BRAILLE_RAMP) - 1))
+
+    if full_cells >= width:
+        return BRAILLE_RAMP[-1] * width
+
+    current = BRAILLE_RAMP[remainder]
+    empty = BRAILLE_RAMP[0] * max(0, width - full_cells - 1)
+    return (BRAILLE_RAMP[-1] * full_cells) + current + empty
+
 
 def format_size(
     size_bytes: int | float, binary: bool = False, precision: int = 2
@@ -144,63 +165,80 @@ def process_hash(file: Path, chv: str, ext: str):
 
 
 def main():
-    print("preprocessing...")
-    dir: Path = get_target_dir()
+    print("preprocessing...", flush=True)
+    target_dir: Path = get_target_dir()
 
-    print("checking history...")
-    checked = set()
+    print("checking history...", flush=True)
     checked = load_check()
 
-    print("finding files...")
-    all_files: list[tuple[int, Path]] = walk_files_by_size(dir)
+    print("finding files...", flush=True)
+    all_files: list[tuple[int, Path]] = walk_files_by_size(target_dir)
 
-    print("pruning complete...")
+    print("pruning complete...", flush=True)
     to_process: list[Path] = []
     total_process_size = 0
     total_read = 0
-    for size_file in all_files:
-        file: Path = size_file[1]
+    for size, file in all_files:
         if file.name.endswith(HASH_EXTENSIONS):
             continue
         if str(file) in checked:
             continue
         to_process.append(file)
-        total_process_size += size_file[0]
+        total_process_size += size
 
-    print()
     human_total: str = format_size(total_process_size)
-    for file in to_process:
-        print(
-            f"progress: {format_size(total_read):>7} / {human_total} {format_percentage(total_read, total_process_size)} | {render_bar(total_read, total_process_size)}"
-        )
-        print(f"checking: {file}")
-        print("[", end="")
+    total_count = len(to_process)
 
+    for idx, file in enumerate(to_process, start=1):
         b3_hasher = blake3.blake3()
         sha256_hasher = hashlib.sha256()
 
         file_size = get_file_size(file)
-        increment = file_size // 10
+        increment = max(1, file_size // 10)
         marker = increment
         read = 0
 
-        with open(file, "rb") as f:
-            while chunk := f.read(65536):
-                read += len(chunk)
-                total_read += len(chunk)
-                b3_hasher.update(chunk)
-                sha256_hasher.update(chunk)
-                if read > marker:
-                    print(
-                        f"[{render_bar(read, file_size)}] {format_percentage(read, file_size)}",
-                        end="\r",
-                    )
-                    marker += increment
+        overall_pct = format_percentage(total_read, total_process_size)
+        overall_bar = render_braille_bar(total_read, total_process_size)
+        file_bar = render_braille_bar(0, file_size)
+        file_pct = format_percentage(0, file_size)
+
         print(
-            f"[{render_bar(read, file_size)}] {format_percentage(read, file_size)} | done"
+            f"[{idx}/{total_count}] {format_size(total_read):>7} / {human_total} "
+            f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} | {file.name}",
+            end="\r",
+            flush=True,
         )
 
-        # print("post processing")
+        with open(file, "rb") as f:
+            while chunk := f.read(65536):
+                chunk_len = len(chunk)
+                read += chunk_len
+                total_read += chunk_len
+                b3_hasher.update(chunk)
+                sha256_hasher.update(chunk)
+                if read >= marker or read == file_size:
+                    overall_pct = format_percentage(total_read, total_process_size)
+                    overall_bar = render_braille_bar(total_read, total_process_size)
+                    file_bar = render_braille_bar(read, file_size)
+                    file_pct = format_percentage(read, file_size)
+                    print(
+                        f"[{idx}/{total_count}] {format_size(total_read):>7} / {human_total} "
+                        f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} | {file.name}",
+                        end="\r",
+                        flush=True,
+                    )
+                    marker += increment
+
+        overall_pct = format_percentage(total_read, total_process_size)
+        overall_bar = render_braille_bar(total_read, total_process_size)
+        file_bar = render_braille_bar(read, file_size)
+        file_pct = format_percentage(read, file_size)
+        print(
+            f"[{idx}/{total_count}] {format_size(total_read):>7} / {human_total} "
+            f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} | {file.name} | done",
+            flush=True,
+        )
 
         # blak3
         process_hash(file, b3_hasher.hexdigest(), HASH_EXTENSIONS[0])
@@ -209,9 +247,7 @@ def main():
         process_hash(file, sha256_hasher.hexdigest(), HASH_EXTENSIONS[1])
 
         with open(history_file, mode="a", encoding="utf-8") as wf:
-            wf.write(f"{file}+\n")
-
-        print()
+            wf.write(f"{file}\n")
 
 
 if __name__ == "__main__":
