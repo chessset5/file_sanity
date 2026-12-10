@@ -1,1 +1,4 @@
 .env
+.checker.added
+.checker.checked
+.checker.missmatch

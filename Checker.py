@@ -16,6 +16,38 @@ history_file = ws / ".checker.checked"
 added_file = ws / ".checker.added"
 missmatch_file = ws / ".checker.missmatch"
 
+for f in [history_file, added_file, missmatch_file]:
+    if not f.exists():
+        f.write_text("")
+
+
+def format_size(
+    size_bytes: int | float, binary: bool = False, precision: int = 2
+) -> str:
+    if size_bytes == 0:
+        return "0 B"
+
+    sign = "-" if size_bytes < 0 else ""
+    size = abs(float(size_bytes))
+
+    base = 1024 if binary else 1000
+    units = (
+        ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"]
+        if binary
+        else ["B", "KB", "MB", "GB", "TB", "PB", "EB"]
+    )
+
+    for unit in units[:-1]:
+        if size < base:
+            break
+        size /= base
+    else:
+        unit = units[-1]
+
+    if unit == "B":
+        return f"{sign}{int(size)} B"
+    return f"{sign}{size:.{precision}f} {unit}"
+
 
 def format_percentage(part: int, whole: int) -> str:
     """Format (part / whole) as a zero-padded percentage truncated to 2 decimals."""
@@ -53,7 +85,7 @@ def get_file_size(file_path: str | Path) -> int:
 def walk_files_by_size(
     directory: str | Path,
     followlinks: bool = False,
-) -> Iterator[Path]:
+) -> list[tuple[(int, Path)]]:
     """Walk a directory with os.walk() and yield paths sorted smallest-to-largest."""
     root = Path(directory)
     if not root.is_dir():
@@ -65,6 +97,7 @@ def walk_files_by_size(
         base = Path(dirpath)
         for filename in filenames:
             file_path = base / filename
+            print(file_path, flush=True, end="\r")
             try:
                 if not followlinks and file_path.is_symlink():
                     continue
@@ -73,10 +106,11 @@ def walk_files_by_size(
             except OSError:
                 continue
 
+    print(flush=True)
+    print("sorting...")
     entries.sort(key=lambda item: (item[0], str(item[1])))
 
-    for _, path in entries:
-        yield path
+    return entries
 
 
 def load_check() -> set:
@@ -87,9 +121,9 @@ def load_check() -> set:
     return checked
 
 
-def get_existing_hash(file, ext) -> str:
+def get_existing_hash(file: Path, ext: str) -> str:
     hc = ""
-    with open(file.with_suffix(ext), mode="r", encoding="utf-8") as rf:
+    with open(file.parent / (file.name + (ext)), mode="r", encoding="utf-8") as rf:
         contents = rf.read()
         hc = contents.split()[0]
     return hc
@@ -101,7 +135,7 @@ def process_hash(file: Path, chv: str, ext: str):
             f"{chv}  {file.name}\n", encoding="utf-8"
         )
         with open(added_file, mode="a", encoding="utf-8") as wf:
-            wf.write(f"{file}+\n")
+            wf.write(f"{file}\n")
 
     hash_value = get_existing_hash(file, ext)
     if chv != hash_value:
@@ -110,20 +144,35 @@ def process_hash(file: Path, chv: str, ext: str):
 
 
 def main():
+    print("preprocessing...")
     dir: Path = get_target_dir()
 
+    print("checking history...")
     checked = set()
-
     checked = load_check()
 
-    for file in walk_files_by_size(dir):
-        filename: str = file.name
-        if filename.endswith(HASH_EXTENSIONS):
-            continue
+    print("finding files...")
+    all_files: list[tuple[int, Path]] = walk_files_by_size(dir)
 
+    print("pruning complete...")
+    to_process: list[Path] = []
+    total_process_size = 0
+    total_read = 0
+    for size_file in all_files:
+        file: Path = size_file[1]
+        if file.name.endswith(HASH_EXTENSIONS):
+            continue
         if str(file) in checked:
             continue
+        to_process.append(file)
+        total_process_size += size_file[0]
 
+    print()
+    human_total: str = format_size(total_process_size)
+    for file in to_process:
+        print(
+            f"progress: {format_size(total_read):>7} / {human_total} {format_percentage(total_read, total_process_size)} | {render_bar(total_read, total_process_size)}"
+        )
         print(f"checking: {file}")
         print("[", end="")
 
@@ -137,7 +186,8 @@ def main():
 
         with open(file, "rb") as f:
             while chunk := f.read(65536):
-                read = len(chunk)
+                read += len(chunk)
+                total_read += len(chunk)
                 b3_hasher.update(chunk)
                 sha256_hasher.update(chunk)
                 if read > marker:
@@ -150,7 +200,7 @@ def main():
             f"[{render_bar(read, file_size)}] {format_percentage(read, file_size)} | done"
         )
 
-        print("post processing")
+        # print("post processing")
 
         # blak3
         process_hash(file, b3_hasher.hexdigest(), HASH_EXTENSIONS[0])
