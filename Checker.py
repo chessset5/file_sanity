@@ -173,7 +173,7 @@ def process_hash(file: Path, chv: str, ext: str) -> str:
     hash_value = get_existing_hash(file, ext)
     if chv != hash_value:
         with open(missmatch_file, mode="a", encoding="utf-8") as wf:
-            wf.write(f"{file},{hash_value},{chv}\n")
+            wf.write(f"{file},{ext},{hash_value},{chv}\n")
         return "miss-matched"
 
     return "matched"
