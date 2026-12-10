@@ -272,7 +272,7 @@ def main():
     all_files: list[tuple[int, Path]] = walk_files(target_dir)
 
     print("pruning complete...", flush=True)
-    to_process: list[Path] = []
+    to_process: list[tuple[int, Path]] = []
     total_process_size = 0
     total_read = 0
     for size, file in all_files:
@@ -280,19 +280,23 @@ def main():
             continue
         if str(file) in checked:
             continue
-        to_process.append(file)
+        to_process.append((size, file))
         total_process_size += size
 
     human_total: str = format_size(total_process_size)
     total_count = len(to_process)
     idx_width = len(str(total_count))
+    max_size_width = max(
+        (len(format_size(size)) for size, _ in to_process),
+        default=len("0 B"),
+    )
     proc_status = format_status("processing")
 
-    for idx, file in enumerate(to_process, start=1):
+    for idx, (file_size, file) in enumerate(to_process, start=1):
         b3_hasher = blake3.blake3()
         sha256_hasher = hashlib.sha256()
 
-        file_size = get_file_size(file)
+        human_file_size = format_size(file_size)
         increment = max(1, file_size // 10)
         marker = increment
         read = 0
@@ -304,7 +308,9 @@ def main():
 
         print(
             f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>7} / {human_total} "
-            f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} | {proc_status} | {file.name}",
+            f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} "
+            f"{format_size(read):>{max_size_width}} / {human_file_size:>{max_size_width}} "
+            f"| {proc_status} | {file.name}",
             end="\r",
             flush=True,
         )
@@ -323,7 +329,9 @@ def main():
                     file_pct = format_percentage(read, file_size)
                     print(
                         f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>7} / {human_total} "
-                        f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} | {proc_status} | {file.name}",
+                        f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} "
+                        f"{format_size(read):>{max_size_width}} / {human_file_size:>{max_size_width}} "
+                        f"| {proc_status} | {file.name}",
                         end="\r",
                         flush=True,
                     )
@@ -344,7 +352,9 @@ def main():
         file_pct = format_percentage(read, file_size)
         print(
             f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>7} / {human_total} "
-            f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} | {status_text} | {file.name}",
+            f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} "
+            f"{format_size(read):>{max_size_width}} / {human_file_size:>{max_size_width}} "
+            f"| {status_text} | {file.name}",
             flush=True,
         )
 
