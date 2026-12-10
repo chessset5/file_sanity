@@ -1,6 +1,5 @@
 import hashlib
 import os
-from collections.abc import Iterator
 from decimal import ROUND_DOWN, Decimal
 from pathlib import Path
 
@@ -74,7 +73,7 @@ def format_size(
 def format_percentage(part: int, whole: int) -> str:
     """Format (part / whole) as a zero-padded percentage truncated to 2 decimals."""
     if whole == 0:
-        raise ZeroDivisionError("whole cannot be zero")
+        return "00.00%"
 
     pct = (Decimal(part) / Decimal(whole)) * Decimal(100)
     truncated = pct.quantize(Decimal("0.01"), rounding=ROUND_DOWN)
@@ -82,7 +81,7 @@ def format_percentage(part: int, whole: int) -> str:
 
 
 def get_target_dir() -> Path:
-    load_dotenv()
+    load_dotenv(dotenv_path=ws / ".env")
     target = os.getenv("TARGET_DIR")
     if not target:
         raise ValueError("TARGET_DIR is not set in the .env file.")
@@ -104,7 +103,7 @@ def get_file_size(file_path: str | Path) -> int:
     return path.stat().st_size
 
 
-def walk_files_by_size(
+def walk_files(
     directory: str | Path,
     followlinks: bool = False,
     sort_alphabetically: bool = SORT_ALPHABETICALLY,
@@ -146,34 +145,35 @@ def walk_files_by_size(
     return entries
 
 
-def load_check() -> set:
-    checked = set()
+def load_check() -> set[str]:
+    checked: set[str] = set()
     with open(history_file, mode="r", encoding="utf-8") as rf:
-        for line in rf.readlines():
-            checked.add(line.strip())
+        for line in rf:
+            cleaned = line.rstrip("\r\n")
+            if cleaned:
+                checked.add(cleaned)
     return checked
 
 
 def get_existing_hash(file: Path, ext: str) -> str:
-    hc = ""
-    with open(file.parent / (file.name + (ext)), mode="r", encoding="utf-8") as rf:
-        contents = rf.read()
-        hc = contents.split()[0]
-    return hc
+    hash_path = file.parent / f"{file.name}{ext}"
+    with open(hash_path, mode="r", encoding="utf-8") as rf:
+        parts = rf.read().split()
+    return parts[0] if parts else ""
 
 
 def process_hash(file: Path, chv: str, ext: str) -> str:
     hash_path = file.parent / f"{file.name}{ext}"
     if not hash_path.exists():
-        hash_path.write_text(data=f"{chv}  {file.name}\n", encoding="utf-8")
+        hash_path.write_text(f"{chv}  {file.name}\n", encoding="utf-8")
         with open(added_file, mode="a", encoding="utf-8") as wf:
             wf.write(f"{hash_path}\n")
-        return "missing     "
+        return "missing"
 
     hash_value = get_existing_hash(file, ext)
     if chv != hash_value:
         with open(missmatch_file, mode="a", encoding="utf-8") as wf:
-            wf.write(f"{file}, {hash_value}, {chv}\n")
+            wf.write(f"{file},{hash_value},{chv}\n")
         return "miss-matched"
 
     return "matched"
@@ -187,7 +187,7 @@ def main():
     checked = load_check()
 
     print("finding files...", flush=True)
-    all_files: list[tuple[int, Path]] = walk_files_by_size(target_dir)
+    all_files: list[tuple[int, Path]] = walk_files(target_dir)
 
     print("pruning complete...", flush=True)
     to_process: list[Path] = []
