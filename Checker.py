@@ -1,3 +1,4 @@
+import csv
 import hashlib
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -228,8 +229,9 @@ def process_hash(file: Path, chv: str, ext: str) -> str:
 
     hash_value = get_existing_hash(file, ext)
     if chv != hash_value:
-        with open(missmatch_file, mode="a", encoding="utf-8") as wf:
-            wf.write(f"{file},{ext},{hash_value},{chv}\n")
+        with open(missmatch_file, mode="a", encoding="utf-8", newline="") as wf:
+            writer = csv.writer(wf, lineterminator="\n")
+            writer.writerow([str(file), ext, hash_value, chv])
         return "miss-matched"
 
     return "matched"
