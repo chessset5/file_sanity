@@ -1,0 +1,9 @@
+[project]
+name = "hasher"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "blake3>=1.0.11",
+    "par2cmdline-turbo>=1.4.0",
+    "python-dotenv>=1.2.4",
+]
