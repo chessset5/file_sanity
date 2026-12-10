@@ -9,12 +9,13 @@ from dotenv import load_dotenv
 
 HASH_EXTENSIONS = (".blak3", ".sha256")
 BAR_WIDTH = 10
+SORT_ALPHABETICALLY = False
 
 ws = Path(__file__).parent
 
 history_file = ws / ".checker.checked"
 added_file = ws / ".checker.added"
-missmatch_file = ws / ".checker.missmatch"
+missmatch_file = ws / ".checker.missmatch.csv"
 
 for f in [history_file, added_file, missmatch_file]:
     if not f.exists():
@@ -106,8 +107,9 @@ def get_file_size(file_path: str | Path) -> int:
 def walk_files_by_size(
     directory: str | Path,
     followlinks: bool = False,
+    sort_alphabetically: bool = SORT_ALPHABETICALLY,
 ) -> list[tuple[int, Path]]:
-    """Walk a directory with os.walk() and yield paths sorted smallest-to-largest."""
+    """Walk a directory with os.walk() and yield paths sorted by size or name."""
     root = Path(directory)
     if not root.is_dir():
         raise NotADirectoryError(f"Not a directory: {root}")
@@ -135,7 +137,11 @@ def walk_files_by_size(
         print(" " * last_len, flush=True, end="\r")
     print(flush=True)
     print("sorting...")
-    entries.sort(key=lambda item: (item[0], str(item[1])))
+
+    if sort_alphabetically:
+        entries.sort(key=lambda item: str(item[1]).lower())
+    else:
+        entries.sort(key=lambda item: (item[0], str(item[1])))
 
     return entries
 
@@ -144,7 +150,7 @@ def load_check() -> set:
     checked = set()
     with open(history_file, mode="r", encoding="utf-8") as rf:
         for line in rf.readlines():
-            checked.add(line)
+            checked.add(line.strip())
     return checked
 
 
@@ -156,18 +162,21 @@ def get_existing_hash(file: Path, ext: str) -> str:
     return hc
 
 
-def process_hash(file: Path, chv: str, ext: str):
-    if not file.with_suffix(ext).exists():
-        file.with_name(f"{file.name}.blak3").write_text(
-            f"{chv}  {file.name}\n", encoding="utf-8"
-        )
+def process_hash(file: Path, chv: str, ext: str) -> str:
+    hash_path = file.parent / f"{file.name}{ext}"
+    if not hash_path.exists():
+        hash_path.write_text(data=f"{chv}  {file.name}\n", encoding="utf-8")
         with open(added_file, mode="a", encoding="utf-8") as wf:
-            wf.write(f"{file}\n")
+            wf.write(f"{hash_path}\n")
+        return "missing     "
 
     hash_value = get_existing_hash(file, ext)
     if chv != hash_value:
         with open(missmatch_file, mode="a", encoding="utf-8") as wf:
             wf.write(f"{file}, {hash_value}, {chv}\n")
+        return "miss-matched"
+
+    return "matched"
 
 
 def main():
@@ -240,17 +249,29 @@ def main():
         overall_bar = render_braille_bar(total_read, total_process_size)
         file_bar = render_braille_bar(read, file_size)
         file_pct = format_percentage(read, file_size)
+        # print(
+        #     f"[{idx}/{total_count}] {format_size(total_read):>7} / {human_total} "
+        #     f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} | {file.name} | done",
+        #     flush=True,
+        # )
+
+        b3_status = process_hash(file, b3_hasher.hexdigest(), HASH_EXTENSIONS[0])
+        sha_status = process_hash(file, sha256_hasher.hexdigest(), HASH_EXTENSIONS[1])
+
+        if b3_status == "matched" and sha_status == "matched":
+            status_text = "matched"
+        else:
+            status_text = f"blak3:{b3_status}, sha256:{sha_status}"
+
+        overall_pct = format_percentage(total_read, total_process_size)
+        overall_bar = render_braille_bar(total_read, total_process_size)
+        file_bar = render_braille_bar(read, file_size)
+        file_pct = format_percentage(read, file_size)
         print(
             f"[{idx}/{total_count}] {format_size(total_read):>7} / {human_total} "
-            f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} | {file.name} | done",
+            f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} | {file.name} | {status_text}",
             flush=True,
         )
-
-        # blak3
-        process_hash(file, b3_hasher.hexdigest(), HASH_EXTENSIONS[0])
-
-        # sha256
-        process_hash(file, sha256_hasher.hexdigest(), HASH_EXTENSIONS[1])
 
         with open(history_file, mode="a", encoding="utf-8") as wf:
             wf.write(f"{file}\n")
