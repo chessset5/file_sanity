@@ -13,6 +13,9 @@ BAR_WIDTH = 10
 SORT_ALPHABETICALLY = False
 BRAILLE_RAMP = "⠀⣀⣤⣶⣿"
 MAX_WORKERS = 32
+STATUS_WIDTH = 12
+SKIP_CACHE_VERIFICATION = False
+
 
 ws = Path(__file__).parent
 
@@ -24,6 +27,12 @@ files_cache_file = ws / ".checker.files"
 for f in [history_file, added_file, missmatch_file]:
     if not f.exists():
         f.write_text("")
+
+
+def format_status(status: str, width: int = STATUS_WIDTH) -> str:
+    if len(status) > width:
+        return status
+    return status.ljust(width)
 
 
 def render_braille_bar(
@@ -74,13 +83,13 @@ def format_size(
 
 
 def format_percentage(part: int, whole: int) -> str:
-    """Format (part / whole) as a zero-padded percentage truncated to 2 decimals."""
+    """Format (part / whole) as a right-aligned percentage truncated to 2 decimals."""
     if whole == 0:
-        return "00.00%"
+        return f"{'0.00%':>7}"
 
     pct = (Decimal(part) / Decimal(whole)) * Decimal(100)
     truncated = pct.quantize(Decimal("0.01"), rounding=ROUND_DOWN)
-    return f"{truncated:05.2f}%"
+    return f"{f'{truncated:.2f}%':>7}"
 
 
 def get_target_dir() -> Path:
@@ -110,14 +119,27 @@ def load_cached_files(
     cache_path: Path,
     followlinks: bool = False,
     max_workers: int = MAX_WORKERS,
+    skip_verification: bool = SKIP_CACHE_VERIFICATION,
 ) -> list[tuple[int, Path]]:
-    """Load candidate file paths from cache_path and verify existence in threads."""
+    """Load candidate file paths from cache_path, optionally skipping threaded checks."""
     raw_lines: list[str] = []
     with open(cache_path, mode="r", encoding="utf-8") as rf:
         for line in rf:
             cleaned = line.rstrip("\r\n")
             if cleaned:
                 raw_lines.append(cleaned)
+
+    if skip_verification:
+        print(f"skipping verification for {cache_path.name}...", flush=True)
+        entries: list[tuple[int, Path]] = []
+        for raw_path in raw_lines:
+            path = Path(raw_path)
+            try:
+                size = path.stat(follow_symlinks=followlinks).st_size
+                entries.append((size, path))
+            except OSError:
+                continue
+        return entries
 
     def check_entry(raw_path: str) -> tuple[int, Path] | None:
         path = Path(raw_path)
@@ -131,7 +153,7 @@ def load_cached_files(
         except OSError:
             return None
 
-    entries: list[tuple[int, Path]] = []
+    entries = []
     total = len(raw_lines)
     completed = 0
     last_len = 0
@@ -156,6 +178,7 @@ def walk_files(
     followlinks: bool = False,
     sort_alphabetically: bool = SORT_ALPHABETICALLY,
     cache_path: Path = files_cache_file,
+    skip_verification: bool = SKIP_CACHE_VERIFICATION,
 ) -> list[tuple[int, Path]]:
     """Walk a directory with os.walk() or load from cache_path, then sort."""
     root = Path(directory)
@@ -164,7 +187,11 @@ def walk_files(
 
     if cache_path.exists():
         print(f"reading from stored file ({cache_path.name})...", flush=True)
-        entries = load_cached_files(cache_path, followlinks=followlinks)
+        entries = load_cached_files(
+            cache_path,
+            followlinks=followlinks,
+            skip_verification=skip_verification,
+        )
     else:
         entries = []
         last_len = 0
@@ -261,6 +288,8 @@ def main():
 
     human_total: str = format_size(total_process_size)
     total_count = len(to_process)
+    idx_width = len(str(total_count))
+    proc_status = format_status("processing")
 
     for idx, file in enumerate(to_process, start=1):
         b3_hasher = blake3.blake3()
@@ -277,8 +306,8 @@ def main():
         file_pct = format_percentage(0, file_size)
 
         print(
-            f"[{idx}/{total_count}] {format_size(total_read):>7} / {human_total} "
-            f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} | {file.name}",
+            f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>7} / {human_total} "
+            f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} | {proc_status} | {file.name}",
             end="\r",
             flush=True,
         )
@@ -296,43 +325,35 @@ def main():
                     file_bar = render_braille_bar(read, file_size)
                     file_pct = format_percentage(read, file_size)
                     print(
-                        f"[{idx}/{total_count}] {format_size(total_read):>7} / {human_total} "
-                        f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} | {file.name}",
+                        f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>7} / {human_total} "
+                        f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} | {proc_status} | {file.name}",
                         end="\r",
                         flush=True,
                     )
                     marker += increment
 
-        overall_pct = format_percentage(total_read, total_process_size)
-        overall_bar = render_braille_bar(total_read, total_process_size)
-        file_bar = render_braille_bar(read, file_size)
-        file_pct = format_percentage(read, file_size)
-        # print(
-        #     f"[{idx}/{total_count}] {format_size(total_read):>7} / {human_total} "
-        #     f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} | {file.name} | done",
-        #     flush=True,
-        # )
-
         b3_status = process_hash(file, b3_hasher.hexdigest(), HASH_EXTENSIONS[0])
         sha_status = process_hash(file, sha256_hasher.hexdigest(), HASH_EXTENSIONS[1])
 
         if b3_status == "matched" and sha_status == "matched":
-            status_text = "matched"
+            raw_status = "matched"
         else:
-            status_text = f"blak3:{b3_status}, sha256:{sha_status}"
+            raw_status = f"blak3:{b3_status}, sha256:{sha_status}"
 
+        status_text = format_status(raw_status)
         overall_pct = format_percentage(total_read, total_process_size)
         overall_bar = render_braille_bar(total_read, total_process_size)
         file_bar = render_braille_bar(read, file_size)
         file_pct = format_percentage(read, file_size)
         print(
-            f"[{idx}/{total_count}] {format_size(total_read):>7} / {human_total} "
-            f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} | {file.name} | {status_text}",
+            f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>7} / {human_total} "
+            f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} | {status_text} | {file.name}",
             flush=True,
         )
 
-        with open(history_file, mode="a", encoding="utf-8") as wf:
-            wf.write(f"{file}\n")
+        if "miss-matched" not in (b3_status, sha_status):
+            with open(history_file, mode="a", encoding="utf-8") as wf:
+                wf.write(f"{file}\n")
 
 
 if __name__ == "__main__":
