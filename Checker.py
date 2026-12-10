@@ -286,10 +286,12 @@ def main():
     human_total: str = format_size(total_process_size)
     total_count = len(to_process)
     idx_width = len(str(total_count))
-    max_size_width = max(
+
+    file_size_width = max(
         (len(format_size(size)) for size, _ in to_process),
         default=len("0 B"),
     )
+    overall_size_width = max(len("0 B"), len(human_total))
     proc_status = format_status("processing")
 
     for idx, (file_size, file) in enumerate(to_process, start=1):
@@ -297,7 +299,7 @@ def main():
         sha256_hasher = hashlib.sha256()
 
         human_file_size = format_size(file_size)
-        increment = max(1, file_size // 10)
+        increment = max(1, file_size // 100)
         marker = increment
         read = 0
 
@@ -307,9 +309,9 @@ def main():
         file_pct = format_percentage(0, file_size)
 
         print(
-            f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>7} / {human_total} "
+            f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total:>{overall_size_width}} "
             f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} "
-            f"{format_size(read):>{max_size_width}} / {human_file_size:>{max_size_width}} "
+            f"{format_size(read):>{file_size_width}} / {human_file_size:>{file_size_width}} "
             f"| {proc_status} | {file.name}",
             end="\r",
             flush=True,
@@ -320,6 +322,9 @@ def main():
                 chunk_len = len(chunk)
                 read += chunk_len
                 total_read += chunk_len
+                current_total_str = format_size(total_read)
+                if len(current_total_str) > overall_size_width:
+                    overall_size_width = len(current_total_str)
                 b3_hasher.update(chunk)
                 sha256_hasher.update(chunk)
                 if read >= marker or read == file_size:
@@ -328,9 +333,9 @@ def main():
                     file_bar = render_braille_bar(read, file_size)
                     file_pct = format_percentage(read, file_size)
                     print(
-                        f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>7} / {human_total} "
+                        f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total:>{overall_size_width}} "
                         f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} "
-                        f"{format_size(read):>{max_size_width}} / {human_file_size:>{max_size_width}} "
+                        f"{format_size(read):>{file_size_width}} / {human_file_size:>{file_size_width}} "
                         f"| {proc_status} | {file.name}",
                         end="\r",
                         flush=True,
@@ -351,9 +356,9 @@ def main():
         file_bar = render_braille_bar(read, file_size)
         file_pct = format_percentage(read, file_size)
         print(
-            f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>7} / {human_total} "
+            f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total:>{overall_size_width}} "
             f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} "
-            f"{format_size(read):>{max_size_width}} / {human_file_size:>{max_size_width}} "
+            f"{format_size(read):>{file_size_width}} / {human_file_size:>{file_size_width}} "
             f"| {status_text} | {file.name}",
             flush=True,
         )
