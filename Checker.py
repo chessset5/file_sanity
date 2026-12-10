@@ -106,19 +106,23 @@ def get_file_size(file_path: str | Path) -> int:
 def walk_files_by_size(
     directory: str | Path,
     followlinks: bool = False,
-) -> list[tuple[(int, Path)]]:
+) -> list[tuple[int, Path]]:
     """Walk a directory with os.walk() and yield paths sorted smallest-to-largest."""
     root = Path(directory)
     if not root.is_dir():
         raise NotADirectoryError(f"Not a directory: {root}")
 
     entries: list[tuple[int, Path]] = []
+    last_len = 0
 
     for dirpath, _, filenames in os.walk(root, followlinks=followlinks):
         base = Path(dirpath)
         for filename in filenames:
             file_path = base / filename
-            print(file_path, flush=True, end="\r")
+            line = str(file_path)
+            padded = line.ljust(last_len)
+            last_len = len(line)
+            print(padded, flush=True, end="\r")
             try:
                 if not followlinks and file_path.is_symlink():
                     continue
@@ -127,6 +131,8 @@ def walk_files_by_size(
             except OSError:
                 continue
 
+    if last_len:
+        print(" " * last_len, flush=True, end="\r")
     print(flush=True)
     print("sorting...")
     entries.sort(key=lambda item: (item[0], str(item[1])))
