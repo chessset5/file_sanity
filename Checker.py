@@ -10,11 +10,11 @@ from dotenv import load_dotenv
 
 HASH_EXTENSIONS = (".blak3", ".sha256")
 BAR_WIDTH = 10
-SORT_ALPHABETICALLY = False
+SORT_ALPHABETICALLY = True
 BRAILLE_RAMP = "⠀⣀⣤⣶⣿"
 MAX_WORKERS = 32
 STATUS_WIDTH = 12
-SKIP_CACHE_VERIFICATION = False
+SKIP_CACHE_VERIFICATION = True
 
 
 ws = Path(__file__).parent
@@ -121,45 +121,41 @@ def load_cached_files(
     max_workers: int = MAX_WORKERS,
     skip_verification: bool = SKIP_CACHE_VERIFICATION,
 ) -> list[tuple[int, Path]]:
-    """Load candidate file paths from cache_path, optionally skipping threaded checks."""
-    raw_lines: list[str] = []
-    with open(cache_path, mode="r", encoding="utf-8") as rf:
-        for line in rf:
-            cleaned = line.rstrip("\r\n")
-            if cleaned:
-                raw_lines.append(cleaned)
+    """Load (size, path) rows from cache_path, optionally verifying in threads."""
+    cached_rows: list[tuple[int, Path]] = []
+    with open(cache_path, mode="r", encoding="utf-8", newline="") as rf:
+        reader = csv.reader(rf)
+        for row in reader:
+            if len(row) < 2 or not row[0]:
+                continue
+            try:
+                size = int(row[1])
+            except ValueError:
+                continue
+            cached_rows.append((size, Path(row[0])))
 
     if skip_verification:
         print(f"skipping verification for {cache_path.name}...", flush=True)
-        entries: list[tuple[int, Path]] = []
-        for raw_path in raw_lines:
-            path = Path(raw_path)
-            try:
-                size = path.stat(follow_symlinks=followlinks).st_size
-                entries.append((size, path))
-            except OSError:
-                continue
-        return entries
+        return cached_rows
 
-    def check_entry(raw_path: str) -> tuple[int, Path] | None:
-        path = Path(raw_path)
+    def check_entry(item: tuple[int, Path]) -> tuple[int, Path] | None:
+        cached_size, path = item
         try:
             if not followlinks and path.is_symlink():
                 return None
             if not path.is_file():
                 return None
-            size = path.stat(follow_symlinks=followlinks).st_size
-            return (size, path)
+            return (cached_size, path)
         except OSError:
             return None
 
-    entries = []
-    total = len(raw_lines)
+    entries: list[tuple[int, Path]] = []
+    total = len(cached_rows)
     completed = 0
     last_len = 0
 
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        for result in executor.map(check_entry, raw_lines):
+        for result in executor.map(check_entry, cached_rows):
             completed += 1
             status = f"verifying stored files ({completed}/{total})..."
             print(status.ljust(last_len), end="\r", flush=True)
@@ -180,7 +176,7 @@ def walk_files(
     cache_path: Path = files_cache_file,
     skip_verification: bool = SKIP_CACHE_VERIFICATION,
 ) -> list[tuple[int, Path]]:
-    """Walk a directory with os.walk() or load from cache_path, then sort."""
+    """Load (size, path) entries from cache_path or walk directory, then sort once."""
     root = Path(directory)
     if not root.is_dir():
         raise NotADirectoryError(f"Not a directory: {root}")
@@ -216,9 +212,10 @@ def walk_files(
             print(" " * last_len, flush=True, end="\r")
         print(flush=True)
 
-        with open(cache_path, mode="w", encoding="utf-8") as wf:
-            for _, file_path in entries:
-                wf.write(f"{file_path}\n")
+        with open(cache_path, mode="w", encoding="utf-8", newline="") as wf:
+            writer = csv.writer(wf, lineterminator="\n")
+            for size, file_path in entries:
+                writer.writerow([str(file_path), size])
 
     print("sorting...", flush=True)
     if sort_alphabetically:
