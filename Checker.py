@@ -9,9 +9,9 @@ import blake3
 from dotenv import load_dotenv
 
 HASH_EXTENSIONS = (".blak3", ".sha256")
+BRAILLE_RAMP = "⠀⣀⣤⣶⣿"
 BAR_WIDTH = 10
 SORT_ALPHABETICALLY = True
-BRAILLE_RAMP = "⠀⣀⣤⣶⣿"
 MAX_WORKERS = 32
 STATUS_WIDTH = 12
 SKIP_CACHE_VERIFICATION = True
