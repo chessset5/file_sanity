@@ -1,8 +1,7 @@
 import hashlib
-import json
-from math import e
 import os
 from collections.abc import Iterator
+from decimal import ROUND_DOWN, Decimal
 from pathlib import Path
 
 import blake3
@@ -11,7 +10,11 @@ from dotenv import load_dotenv
 HASH_EXTENSIONS = (".blak3", ".sha256")
 BAR_WIDTH = 10
 
-from decimal import Decimal, ROUND_DOWN
+ws = Path(__file__).parent
+
+history_file = ws / ".checker.checked"
+added_file = ws / ".checker.added"
+missmatch_file = ws / ".checker.missmatch"
 
 
 def format_percentage(part: int, whole: int) -> str:
@@ -76,18 +79,53 @@ def walk_files_by_size(
         yield path
 
 
+def load_check() -> set:
+    checked = set()
+    with open(history_file, mode="r", encoding="utf-8") as rf:
+        for line in rf.readlines():
+            checked.add(line)
+    return checked
+
+
+def get_existing_hash(file, ext) -> str:
+    hc = ""
+    with open(file.with_suffix(ext), mode="r", encoding="utf-8") as rf:
+        contents = rf.read()
+        hc = contents.split()[0]
+    return hc
+
+
+def process_hash(file: Path, chv: str, ext: str):
+    if not file.with_suffix(ext).exists():
+        file.with_name(f"{file.name}.blak3").write_text(
+            f"{chv}  {file.name}\n", encoding="utf-8"
+        )
+        with open(added_file, mode="a", encoding="utf-8") as wf:
+            wf.write(f"{file}+\n")
+
+    hash_value = get_existing_hash(file, ext)
+    if chv != hash_value:
+        with open(missmatch_file, mode="a", encoding="utf-8") as wf:
+            wf.write(f"{file}, {hash_value}, {chv}\n")
+
+
 def main():
     dir: Path = get_target_dir()
 
-    log = list()
+    checked = set()
+
+    checked = load_check()
 
     for file in walk_files_by_size(dir):
         filename: str = file.name
         if filename.endswith(HASH_EXTENSIONS):
             continue
 
+        if str(file) in checked:
+            continue
+
         print(f"checking: {file}")
-        print("[", end="s")
+        print("[", end="")
 
         b3_hasher = blake3.blake3()
         sha256_hasher = hashlib.sha256()
@@ -95,6 +133,7 @@ def main():
         file_size = get_file_size(file)
         increment = file_size // 10
         marker = increment
+        read = 0
 
         with open(file, "rb") as f:
             while chunk := f.read(65536):
@@ -111,9 +150,18 @@ def main():
             f"[{render_bar(read, file_size)}] {format_percentage(read, file_size)} | done"
         )
 
-        for ext in HASH_EXTENSIONS:
-            if file.with_suffix(ext).exists():
-                ...
+        print("post processing")
+
+        # blak3
+        process_hash(file, b3_hasher.hexdigest(), HASH_EXTENSIONS[0])
+
+        # sha256
+        process_hash(file, sha256_hasher.hexdigest(), HASH_EXTENSIONS[1])
+
+        with open(history_file, mode="a", encoding="utf-8") as wf:
+            wf.write(f"{file}+\n")
+
+        print()
 
 
 if __name__ == "__main__":
