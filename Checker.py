@@ -4,6 +4,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from decimal import ROUND_DOWN, Decimal
 from pathlib import Path
+import time
 
 import blake3
 from dotenv import load_dotenv
@@ -17,6 +18,7 @@ BAR_WIDTH: int = 10
 STATUS_WIDTH: int = 34
 SORT_ALPHABETICALLY = False
 SKIP_CACHE_VERIFICATION = True
+MAX_DURATION_SECONDS = (99 * 3600) + (59 * 60) + 59
 
 
 ws = Path(__file__).parent
@@ -29,6 +31,30 @@ files_cache_file = ws / ".checker.files"
 for f in [history_file, added_file, missmatch_file]:
     if not f.exists():
         f.write_text("")
+
+
+def format_duration(seconds: float) -> str:
+    """Format non-negative seconds as [hh:mm:ss], capped at [99:59:59]."""
+    clamped = max(0, min(MAX_DURATION_SECONDS, int(seconds)))
+    hours, rem = divmod(clamped, 3600)
+    minutes, secs = divmod(rem, 60)
+    return f"[{hours:02d}:{minutes:02d}:{secs:02d}]"
+
+
+def calc_eta_seconds(elapsed: float, total_read: int, total_process_size: int) -> float:
+    """Calculate remaining seconds from total size and measured read speed."""
+    remaining_bytes = total_process_size - total_read
+    if remaining_bytes <= 0:
+        return 0.0
+    if total_read <= 0:
+        return 0.0
+
+    safe_elapsed = max(elapsed, 1e-6)
+    bytes_per_sec = total_read / safe_elapsed
+    if bytes_per_sec <= 0.0:
+        return 0.0
+
+    return remaining_bytes / bytes_per_sec
 
 
 def format_status(status: str, width: int = STATUS_WIDTH) -> str:
@@ -322,6 +348,8 @@ def main():
     proc_str = "processing"
     proc_status = format_status(proc_str)
 
+    start_time = time.monotonic()
+    spin_step: int = 0
     for idx, (file_size, file) in enumerate(to_process, start=1):
         b3_hasher = blake3.blake3()
         sha256_hasher = hashlib.sha256()
@@ -331,12 +359,16 @@ def main():
         marker = increment
         read = 0
 
+        elapsed = time.monotonic() - start_time
+        # eta = calc_eta_seconds(elapsed, total_read, total_process_size)
         overall_pct = format_percentage(total_read, total_process_size)
         overall_bar = render_braille_bar(total_read, total_process_size)
         file_bar = render_barcode_bar(0, file_size)
         file_pct = format_percentage(0, file_size)
 
         print(
+            # f"{format_duration(elapsed)} {format_duration(eta)} "
+            f"{format_duration(elapsed)}"
             f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total:>{overall_size_width}} "
             f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} "
             f"{format_size(read):>{file_size_width}} / {human_file_size:>{file_size_width}} "
@@ -345,7 +377,6 @@ def main():
             flush=True,
         )
 
-        spin_step: int = 0
         with open(file, "rb") as f:
             while chunk := f.read(65536):
                 proc_status = format_status(
@@ -360,12 +391,18 @@ def main():
                 overall_size_width = max(overall_size_width, len(current_total_str))
                 b3_hasher.update(chunk)
                 sha256_hasher.update(chunk)
+
+                elapsed = time.monotonic() - start_time
+                # eta = calc_eta_seconds(elapsed, total_read, total_process_size)
+
                 if read >= marker or read == file_size:
                     overall_pct = format_percentage(total_read, total_process_size)
                     overall_bar = render_braille_bar(total_read, total_process_size)
                     file_bar = render_barcode_bar(read, file_size)
                     file_pct = format_percentage(read, file_size)
                     print(
+                        # f"{format_duration(elapsed)} {format_duration(eta)} "
+                        f"{format_duration(elapsed)}"
                         f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total:>{overall_size_width}} "
                         f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} "
                         f"{format_size(read):>{file_size_width}} / {human_file_size:>{file_size_width}} "
@@ -383,12 +420,16 @@ def main():
         else:
             raw_status = f"blak3:{b3_status}, sha256:{sha_status}"
 
+        elapsed = time.monotonic() - start_time
+        # eta = calc_eta_seconds(elapsed, total_read, total_process_size)
         status_text = format_status(raw_status)
         overall_pct = format_percentage(total_read, total_process_size)
         overall_bar = render_braille_bar(total_read, total_process_size)
         file_bar = render_barcode_bar(read, file_size)
         file_pct = format_percentage(read, file_size)
         print(
+            # f"{format_duration(elapsed)} {format_duration(eta)} "
+            f"{format_duration(elapsed)}"
             f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total:>{overall_size_width}} "
             f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} "
             f"{format_size(read):>{file_size_width}} / {human_file_size:>{file_size_width}} "
