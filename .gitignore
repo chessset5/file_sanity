@@ -1,6 +1,7 @@
 .env
 .checker.added
 .checker.checked
+.checker.files
+.checker.files.csv
 .checker.missmatch
 .checker.missmatch.csv
-.checker.files
