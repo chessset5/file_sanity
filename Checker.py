@@ -10,10 +10,12 @@ from dotenv import load_dotenv
 
 HASH_EXTENSIONS = (".blak3", ".sha256")
 BRAILLE_RAMP = "⠀⣀⣤⣶⣿"
-BAR_WIDTH = 10
-SORT_ALPHABETICALLY = True
-MAX_WORKERS = 32
-STATUS_WIDTH = 12
+BARCODE_CHARS = " ▏▎▍▌▋▊▉█"
+BRAILLE_SPINNER = ("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏")
+MAX_WORKERS: int = 32
+BAR_WIDTH: int = 10
+STATUS_WIDTH: int = 34
+SORT_ALPHABETICALLY = False
 SKIP_CACHE_VERIFICATION = True
 
 
@@ -33,6 +35,31 @@ def format_status(status: str, width: int = STATUS_WIDTH) -> str:
     if len(status) > width:
         return status
     return status.ljust(width)
+
+
+def render_braille_spinner(step: int) -> str:
+    """Return a Braille spinner glyph for the given integer step."""
+    return BRAILLE_SPINNER[step % len(BRAILLE_SPINNER)]
+
+
+def render_barcode_bar(
+    read_bytes: int, total_bytes: int, width: int = BAR_WIDTH
+) -> str:
+    if total_bytes <= 0:
+        return BARCODE_CHARS[-1] * width
+
+    ratio = max(0.0, min(1.0, read_bytes / total_bytes))
+    steps = len(BARCODE_CHARS) - 1
+    exact = ratio * width * steps
+    full_cells = int(exact // steps)
+    remainder = int(exact % steps)
+
+    if full_cells >= width:
+        return BARCODE_CHARS[-1] * width
+
+    current = BARCODE_CHARS[remainder] if full_cells < width else ""
+    empty = " " * max(0, width - full_cells - 1)
+    return (BARCODE_CHARS[-1] * full_cells) + current + empty
 
 
 def render_braille_bar(
@@ -292,7 +319,8 @@ def main():
         default=len("0 B"),
     )
     overall_size_width = max(len("0 B"), len(human_total))
-    proc_status = format_status("processing")
+    proc_str = "processing"
+    proc_status = format_status(proc_str)
 
     for idx, (file_size, file) in enumerate(to_process, start=1):
         b3_hasher = blake3.blake3()
@@ -305,7 +333,7 @@ def main():
 
         overall_pct = format_percentage(total_read, total_process_size)
         overall_bar = render_braille_bar(total_read, total_process_size)
-        file_bar = render_braille_bar(0, file_size)
+        file_bar = render_barcode_bar(0, file_size)
         file_pct = format_percentage(0, file_size)
 
         print(
@@ -317,20 +345,25 @@ def main():
             flush=True,
         )
 
+        spin_step: int = 0
         with open(file, "rb") as f:
             while chunk := f.read(65536):
+                proc_status = format_status(
+                    f"{proc_str} {render_braille_spinner(spin_step)}"
+                )
+                spin_step += 1
+
                 chunk_len = len(chunk)
                 read += chunk_len
                 total_read += chunk_len
                 current_total_str = format_size(total_read)
-                if len(current_total_str) > overall_size_width:
-                    overall_size_width = len(current_total_str)
+                overall_size_width = max(overall_size_width, len(current_total_str))
                 b3_hasher.update(chunk)
                 sha256_hasher.update(chunk)
                 if read >= marker or read == file_size:
                     overall_pct = format_percentage(total_read, total_process_size)
                     overall_bar = render_braille_bar(total_read, total_process_size)
-                    file_bar = render_braille_bar(read, file_size)
+                    file_bar = render_barcode_bar(read, file_size)
                     file_pct = format_percentage(read, file_size)
                     print(
                         f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total:>{overall_size_width}} "
@@ -353,7 +386,7 @@ def main():
         status_text = format_status(raw_status)
         overall_pct = format_percentage(total_read, total_process_size)
         overall_bar = render_braille_bar(total_read, total_process_size)
-        file_bar = render_braille_bar(read, file_size)
+        file_bar = render_barcode_bar(read, file_size)
         file_pct = format_percentage(read, file_size)
         print(
             f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total:>{overall_size_width}} "
