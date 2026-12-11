@@ -1,10 +1,10 @@
 import csv
 import hashlib
 import os
-from concurrent.futures import ThreadPoolExecutor
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from decimal import ROUND_DOWN, Decimal
 from pathlib import Path
-import time
 
 import blake3
 from dotenv import load_dotenv
@@ -19,14 +19,14 @@ STATUS_WIDTH: int = 34
 SORT_ALPHABETICALLY = False
 SKIP_CACHE_VERIFICATION = True
 MAX_DURATION_SECONDS = (99 * 3600) + (59 * 60) + 59
-
+SMALL_FILE_THRESHOLD = 1_000_000 * 32 # 1 MB // x
 
 ws = Path(__file__).parent
 
 history_file = ws / ".checker.checked"
 added_file = ws / ".checker.added"
 missmatch_file = ws / ".checker.missmatch.csv"
-files_cache_file = ws / ".checker.files"
+files_cache_file = ws / ".checker.files.csv"
 
 for f in [history_file, added_file, missmatch_file]:
     if not f.exists():
@@ -314,6 +314,44 @@ def process_hash(file: Path, chv: str, ext: str) -> str:
     return "matched"
 
 
+def compute_file_hashes(file: Path) -> tuple[str, str]:
+    """Compute (blake3_hex, sha256_hex) for a single file."""
+    b3_hasher = blake3.blake3()
+    sha256_hasher = hashlib.sha256()
+
+    with open(file, "rb") as f:
+        while chunk := f.read(65536):
+            b3_hasher.update(chunk)
+            sha256_hasher.update(chunk)
+
+    return b3_hasher.hexdigest(), sha256_hasher.hexdigest()
+
+
+def finalize_file_result(
+    file: Path,
+    b3_hex: str,
+    sha_hex: str,
+    checked: set[str],
+) -> str:
+    """Write sidecar hashes, update logs, and return formatted status text."""
+    b3_status = process_hash(file, b3_hex, HASH_EXTENSIONS[0])
+    sha_status = process_hash(file, sha_hex, HASH_EXTENSIONS[1])
+
+    if b3_status == "matched" and sha_status == "matched":
+        raw_status = "matched"
+    else:
+        raw_status = f"blak3:{b3_status}, sha256:{sha_status}"
+
+    if "miss-matched" not in (b3_status, sha_status):
+        file_key = str(file)
+        if file_key not in checked:
+            checked.add(file_key)
+            with open(history_file, mode="a", encoding="utf-8") as wf:
+                wf.write(f"{file}\n")
+
+    return format_status(raw_status)
+
+
 def main():
     print("preprocessing...", flush=True)
     target_dir: Path = get_target_dir()
@@ -336,6 +374,14 @@ def main():
         to_process.append((size, file))
         total_process_size += size
 
+    small_files: list[tuple[int, Path]] = []
+    large_files: list[tuple[int, Path]] = []
+    for size, file in to_process:
+        if size < SMALL_FILE_THRESHOLD:
+            small_files.append((size, file))
+        else:
+            large_files.append((size, file))
+
     human_total: str = format_size(total_process_size)
     total_count = len(to_process)
     idx_width = len(str(total_count))
@@ -346,11 +392,46 @@ def main():
     )
     overall_size_width = max(len("0 B"), len(human_total))
     proc_str = "processing"
-    proc_status = format_status(proc_str)
 
     start_time = time.monotonic()
     spin_step: int = 0
-    for idx, (file_size, file) in enumerate(to_process, start=1):
+    idx: int = 0
+
+    if small_files:
+        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+            future_meta = {
+                executor.submit(compute_file_hashes, file): (file_size, file)
+                for file_size, file in small_files
+            }
+            for future in as_completed(future_meta):
+                file_size, file = future_meta[future]
+                idx += 1
+                b3_hex, sha_hex = future.result()
+
+                total_read += file_size
+                overall_size_width = max(
+                    overall_size_width, len(format_size(total_read))
+                )
+
+                elapsed = time.monotonic() - start_time
+                status_text = finalize_file_result(file, b3_hex, sha_hex, checked)
+                overall_pct = format_percentage(total_read, total_process_size)
+                overall_bar = render_braille_bar(total_read, total_process_size)
+                file_bar = render_barcode_bar(file_size, file_size)
+                file_pct = format_percentage(file_size, file_size)
+                human_file_size = format_size(file_size)
+
+                print(
+                    f"{format_duration(elapsed)} "
+                    f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total:>{overall_size_width}} "
+                    f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
+                    f"{format_size(file_size):>{file_size_width}} / {human_file_size:>{file_size_width}} "
+                    f"| {status_text} | {file.name}",
+                    flush=True,
+                )
+
+    for file_size, file in large_files:
+        idx += 1
         b3_hasher = blake3.blake3()
         sha256_hasher = hashlib.sha256()
 
@@ -358,19 +439,18 @@ def main():
         increment = max(1, file_size // 100)
         marker = increment
         read = 0
+        proc_status = format_status(f"{proc_str} {render_braille_spinner(spin_step)}")
 
         elapsed = time.monotonic() - start_time
-        # eta = calc_eta_seconds(elapsed, total_read, total_process_size)
         overall_pct = format_percentage(total_read, total_process_size)
         overall_bar = render_braille_bar(total_read, total_process_size)
         file_bar = render_barcode_bar(0, file_size)
         file_pct = format_percentage(0, file_size)
 
         print(
-            # f"{format_duration(elapsed)} {format_duration(eta)} "
-            f"{format_duration(elapsed)}"
+            f"{format_duration(elapsed)} "
             f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total:>{overall_size_width}} "
-            f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} "
+            f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
             f"{format_size(read):>{file_size_width}} / {human_file_size:>{file_size_width}} "
             f"| {proc_status} | {file.name}",
             end="\r",
@@ -387,13 +467,13 @@ def main():
                 chunk_len = len(chunk)
                 read += chunk_len
                 total_read += chunk_len
-                current_total_str = format_size(total_read)
-                overall_size_width = max(overall_size_width, len(current_total_str))
+                overall_size_width = max(
+                    overall_size_width, len(format_size(total_read))
+                )
                 b3_hasher.update(chunk)
                 sha256_hasher.update(chunk)
 
                 elapsed = time.monotonic() - start_time
-                # eta = calc_eta_seconds(elapsed, total_read, total_process_size)
 
                 if read >= marker or read == file_size:
                     overall_pct = format_percentage(total_read, total_process_size)
@@ -401,10 +481,9 @@ def main():
                     file_bar = render_barcode_bar(read, file_size)
                     file_pct = format_percentage(read, file_size)
                     print(
-                        # f"{format_duration(elapsed)} {format_duration(eta)} "
-                        f"{format_duration(elapsed)}"
+                        f"{format_duration(elapsed)} "
                         f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total:>{overall_size_width}} "
-                        f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} "
+                        f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
                         f"{format_size(read):>{file_size_width}} / {human_file_size:>{file_size_width}} "
                         f"| {proc_status} | {file.name}",
                         end="\r",
@@ -412,34 +491,22 @@ def main():
                     )
                     marker += increment
 
-        b3_status = process_hash(file, b3_hasher.hexdigest(), HASH_EXTENSIONS[0])
-        sha_status = process_hash(file, sha256_hasher.hexdigest(), HASH_EXTENSIONS[1])
-
-        if b3_status == "matched" and sha_status == "matched":
-            raw_status = "matched"
-        else:
-            raw_status = f"blak3:{b3_status}, sha256:{sha_status}"
-
         elapsed = time.monotonic() - start_time
-        # eta = calc_eta_seconds(elapsed, total_read, total_process_size)
-        status_text = format_status(raw_status)
+        status_text = finalize_file_result(
+            file, b3_hasher.hexdigest(), sha256_hasher.hexdigest(), checked
+        )
         overall_pct = format_percentage(total_read, total_process_size)
         overall_bar = render_braille_bar(total_read, total_process_size)
         file_bar = render_barcode_bar(read, file_size)
         file_pct = format_percentage(read, file_size)
         print(
-            # f"{format_duration(elapsed)} {format_duration(eta)} "
-            f"{format_duration(elapsed)}"
+            f"{format_duration(elapsed)} "
             f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total:>{overall_size_width}} "
-            f"{overall_pct} [{overall_bar}] | file [{file_bar}] {file_pct} "
+            f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
             f"{format_size(read):>{file_size_width}} / {human_file_size:>{file_size_width}} "
             f"| {status_text} | {file.name}",
             flush=True,
         )
-
-        if "miss-matched" not in (b3_status, sha_status):
-            with open(history_file, mode="a", encoding="utf-8") as wf:
-                wf.write(f"{file}\n")
 
 
 if __name__ == "__main__":
