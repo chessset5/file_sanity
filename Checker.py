@@ -20,6 +20,7 @@ SORT_ALPHABETICALLY = False
 SKIP_CACHE_VERIFICATION = True
 MAX_DURATION_SECONDS = (99 * 3600) + (59 * 60) + 59
 SMALL_FILE_THRESHOLD = 1_000_000 * 32 # 1 MB // x
+MAX_READ_WORKERS:int = 2
 
 ws = Path(__file__).parent
 
@@ -398,7 +399,7 @@ def main():
     idx: int = 0
 
     if small_files:
-        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+        with ThreadPoolExecutor(max_workers=MAX_READ_WORKERS) as executor:
             future_meta = {
                 executor.submit(compute_file_hashes, file): (file_size, file)
                 for file_size, file in small_files
