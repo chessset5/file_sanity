@@ -20,7 +20,7 @@ SORT_ALPHABETICALLY = False
 SKIP_CACHE_VERIFICATION = True
 MAX_DURATION_SECONDS = (99 * 3600) + (59 * 60) + 59
 SMALL_FILE_THRESHOLD = 1_000_000 * 32 # 1 MB // x
-MAX_READ_WORKERS:int = 2
+MAX_READ_WORKERS:int = 8
 
 ws = Path(__file__).parent
 
@@ -309,7 +309,7 @@ def process_hash(file: Path, chv: str, ext: str) -> str:
     if chv != hash_value:
         with open(missmatch_file, mode="a", encoding="utf-8", newline="") as wf:
             writer = csv.writer(wf, lineterminator="\n")
-            writer.writerow([str(file), ext, hash_value, chv])
+            writer.writerow([str(hash_path), ext, hash_value, chv])
         return "miss-matched"
 
     return "matched"
