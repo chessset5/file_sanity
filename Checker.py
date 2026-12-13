@@ -15,19 +15,21 @@ BARCODE_CHARS = " ▏▎▍▌▋▊▉█"
 BRAILLE_SPINNER = ("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏")
 MAX_WORKERS: int = 32
 BAR_WIDTH: int = 10
-STATUS_WIDTH: int = 34
+STATUS_WIDTH: int = 32
 SORT_ALPHABETICALLY = False
 SKIP_CACHE_VERIFICATION = True
 MAX_DURATION_SECONDS = (99 * 3600) + (59 * 60) + 59
-SMALL_FILE_THRESHOLD = 1_000_000 * 32 # 1 MB // x
-MAX_READ_WORKERS:int = 8
+SMALL_FILE_THRESHOLD = 1_000_000 * 32  # 1 MB // x
+MAX_READ_WORKERS: int = 8
 
 ws = Path(__file__).parent
 
-history_file = ws / ".checker.checked"
-added_file = ws / ".checker.added"
-missmatch_file = ws / ".checker.missmatch.csv"
-files_cache_file = ws / ".checker.files.csv"
+data_dir = ws / "data" / "checker"
+
+history_file = data_dir / ".checker.checked"
+added_file = data_dir / ".checker.added"
+missmatch_file = data_dir / ".checker.missmatch.csv"
+files_cache_file = data_dir / ".checker.files.csv"
 
 for f in [history_file, added_file, missmatch_file]:
     if not f.exists():
