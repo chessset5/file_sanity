@@ -31,7 +31,8 @@ MAX_DURATION_SECONDS = (99 * 3600) + (59 * 60) + 59
 SMALL_FILE_THRESHOLD = 1_000_000 * 32  # 1 MB // x
 MAX_READ_WORKERS: int = 8
 CHUNK_SIZE = 65536
-COUNTER_STEP = 1
+BRAILLE_INCREMENT = 1
+
 
 # Example with 7 cells so the wave travels farther before fading
 DROP_RIPPLE: tuple[tuple[str, ...], ...] = (
@@ -433,6 +434,7 @@ def main():
     start_time: float = time.monotonic()
     elapsed: float = 0
     idx: int = 0
+    braille_step = 0
 
     if small_files:
         with ThreadPoolExecutor(max_workers=MAX_READ_WORKERS) as executor:
@@ -473,9 +475,9 @@ def main():
         increment = max(1, file_size // 100)
         marker = increment
         read = 0
-        proc_status = format_status(
-            f"{proc_str} {render_braille_row(int(elapsed * COUNTER_STEP))}"
-        )
+
+        braille_step += BRAILLE_INCREMENT
+        proc_status = format_status(f"{proc_str} {render_braille_row(braille_step)}")
 
         elapsed = time.monotonic() - start_time
         overall_pct = format_percentage(total_read, total_process_size)
@@ -495,8 +497,9 @@ def main():
 
         with open(file, "rb") as f:
             while chunk := f.read(CHUNK_SIZE):
+                braille_step += BRAILLE_INCREMENT
                 proc_status = format_status(
-                    f"{proc_str} {render_braille_row(int(elapsed * COUNTER_STEP))}"
+                    f"{proc_str} {render_braille_row(braille_step)}"
                 )
 
                 chunk_len = len(chunk)
