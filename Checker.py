@@ -31,8 +31,10 @@ added_file = data_dir / ".checker.added"
 missmatch_file = data_dir / ".checker.missmatch.csv"
 files_cache_file = data_dir / ".checker.files.csv"
 
+
 for f in [history_file, added_file, missmatch_file]:
     if not f.exists():
+        f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text("")
 
 
