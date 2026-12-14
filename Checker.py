@@ -21,7 +21,6 @@ from dotenv import load_dotenv
 
 HASH_EXTENSIONS = (".blak3", ".sha256")
 BRAILLE_RAMP = "⠀⡀⡄⡆⡇⣇⣧⣷⣿"
-BRAILLE_RAMP = "⠀⠁⠃⠇⡇⡏⡟⡿⣿"
 BARCODE_CHARS = " ▏▎▍▌▋▊▉█"
 MAX_WORKERS: int = 32
 BAR_WIDTH: int = 10
@@ -32,6 +31,20 @@ MAX_DURATION_SECONDS = (99 * 3600) + (59 * 60) + 59
 SMALL_FILE_THRESHOLD = 1_000_000 * 32  # 1 MB // x
 MAX_READ_WORKERS: int = 8
 CHUNK_SIZE = 65536
+COUNTER_STEP = 1
+
+# Example with 7 cells so the wave travels farther before fading
+DROP_RIPPLE: tuple[tuple[str, ...], ...] = (
+    ("\u2800", "\u2800", "\u2800", "\u2806", "\u2800", "\u2800", "\u2800"),
+    ("\u2800", "\u2800", "\u2806", "\u2836", "\u2806", "\u2800", "\u2800"),
+    ("\u2800", "\u2806", "\u2836", "\u28ff", "\u2836", "\u2806", "\u2800"),
+    ("\u2806", "\u2836", "\u28ff", "\u2836", "\u28ff", "\u2836", "\u2806"),
+    ("\u2836", "\u28ff", "\u2836", "\u2806", "\u2836", "\u28ff", "\u2836"),
+    ("\u28ff", "\u2836", "\u2806", "\u2800", "\u2806", "\u2836", "\u28ff"),
+    ("\u2836", "\u2806", "\u2800", "\u2800", "\u2800", "\u2806", "\u2836"),
+    ("\u2806", "\u2800", "\u2800", "\u2800", "\u2800", "\u2800", "\u2806"),
+    ("\u2800", "\u2800", "\u2800", "\u2800", "\u2800", "\u2800", "\u2800"),
+)
 
 ws = Path(__file__).parent
 
@@ -47,6 +60,13 @@ for f in [history_file, added_file, missmatch_file]:
     if not f.exists():
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text("")
+
+
+def render_braille_row(
+    step: int, frames: tuple[tuple[str, ...], ...] = DROP_RIPPLE
+) -> str:
+    """Return a multi-cell Braille ripple string for the given step."""
+    return "".join(frames[step % len(frames)])
 
 
 def format_duration(seconds: float) -> str:
@@ -77,11 +97,6 @@ def format_status(status: str, width: int = STATUS_WIDTH) -> str:
     if len(status) > width:
         return status
     return status.ljust(width)
-
-
-def render_braille_spinner(step: int) -> str:
-    """Return a Braille spinner glyph for the given integer step."""
-    return BRAILLE_SPINNER[step % len(BRAILLE_SPINNER)]
 
 
 def render_barcode_bar(
@@ -415,8 +430,8 @@ def main():
 
     proc_str = "processing"
 
-    start_time = time.monotonic()
-    spin_step: int = 0
+    start_time: float = time.monotonic()
+    elapsed: float = 0
     idx: int = 0
 
     if small_files:
@@ -432,7 +447,7 @@ def main():
 
                 total_read += file_size
 
-                elapsed = time.monotonic() - start_time
+                elapsed: float = time.monotonic() - start_time
                 status_text = finalize_file_result(file, b3_hex, sha_hex, checked)
                 overall_pct = format_percentage(total_read, total_process_size)
                 overall_bar = render_braille_bar(total_read, total_process_size)
@@ -458,7 +473,9 @@ def main():
         increment = max(1, file_size // 100)
         marker = increment
         read = 0
-        proc_status = format_status(f"{proc_str} {render_braille_spinner(spin_step)}")
+        proc_status = format_status(
+            f"{proc_str} {render_braille_row(int(elapsed * COUNTER_STEP))}"
+        )
 
         elapsed = time.monotonic() - start_time
         overall_pct = format_percentage(total_read, total_process_size)
@@ -479,9 +496,8 @@ def main():
         with open(file, "rb") as f:
             while chunk := f.read(CHUNK_SIZE):
                 proc_status = format_status(
-                    f"{proc_str} {render_braille_spinner(spin_step)}"
+                    f"{proc_str} {render_braille_row(int(elapsed * COUNTER_STEP))}"
                 )
-                spin_step += 1
 
                 chunk_len = len(chunk)
                 read += chunk_len
