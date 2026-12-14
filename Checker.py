@@ -351,7 +351,7 @@ def compute_file_hashes(file: Path) -> tuple[str, str]:
     sha256_hasher = hashlib.sha256()
 
     with open(file, "rb") as f:
-        while chunk := f.read(65536):
+        while chunk := f.read(CHUNK_SIZE):
             b3_hasher.update(chunk)
             sha256_hasher.update(chunk)
 
