@@ -1,3 +1,13 @@
+"""
+Docstring for Checker
+
+Checks and creates hashes for files in a given path.
+
+If existing hash file exists, it is checked, if it is missing, it is created.
+
+Use the .env to point the checker at a directory to target.
+"""
+
 import csv
 import hashlib
 import os
@@ -10,7 +20,7 @@ import blake3
 from dotenv import load_dotenv
 
 HASH_EXTENSIONS = (".blak3", ".sha256")
-BRAILLE_RAMP = "⠀⣀⣤⣶⣿"
+BRAILLE_RAMP = "⠀⠁⠃⠇⡇⡏⡟⡿⣿"
 BARCODE_CHARS = " ▏▎▍▌▋▊▉█"
 BRAILLE_SPINNER = ("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏")
 MAX_WORKERS: int = 32
