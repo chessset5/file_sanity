@@ -20,9 +20,9 @@ import blake3
 from dotenv import load_dotenv
 
 HASH_EXTENSIONS = (".blak3", ".sha256")
+BRAILLE_RAMP = "⠀⡀⡄⡆⡇⣇⣧⣷⣿"
 BRAILLE_RAMP = "⠀⠁⠃⠇⡇⡏⡟⡿⣿"
 BARCODE_CHARS = " ▏▎▍▌▋▊▉█"
-BRAILLE_SPINNER = ("⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏")
 MAX_WORKERS: int = 32
 BAR_WIDTH: int = 10
 STATUS_WIDTH: int = 34
@@ -31,6 +31,7 @@ SKIP_CACHE_VERIFICATION = True
 MAX_DURATION_SECONDS = (99 * 3600) + (59 * 60) + 59
 SMALL_FILE_THRESHOLD = 1_000_000 * 32  # 1 MB // x
 MAX_READ_WORKERS: int = 8
+CHUNK_SIZE = 65536
 
 ws = Path(__file__).parent
 
@@ -401,11 +402,17 @@ def main():
     total_count = len(to_process)
     idx_width = len(str(total_count))
 
-    file_size_width = max(
-        (len(format_size(size)) for size, _ in to_process),
-        default=len("0 B"),
+    biggest_file_size: int = max(
+        (size for size, _ in to_process),
+        default=0,
     )
-    overall_size_width = max(len("0 B"), len(human_total))
+
+    overall_size_width: int = 0
+    tmp_size = 0
+    while tmp_size <= biggest_file_size:
+        overall_size_width = max(overall_size_width, len(format_size(tmp_size)))
+        tmp_size += CHUNK_SIZE
+
     proc_str = "processing"
 
     start_time = time.monotonic()
@@ -424,9 +431,6 @@ def main():
                 b3_hex, sha_hex = future.result()
 
                 total_read += file_size
-                overall_size_width = max(
-                    overall_size_width, len(format_size(total_read))
-                )
 
                 elapsed = time.monotonic() - start_time
                 status_text = finalize_file_result(file, b3_hex, sha_hex, checked)
@@ -438,9 +442,9 @@ def main():
 
                 print(
                     f"{format_duration(elapsed)} "
-                    f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total:>{overall_size_width}} "
+                    f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total} "
                     f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
-                    f"{format_size(file_size):>{file_size_width}} / {human_file_size:>{file_size_width}} "
+                    f"{format_size(file_size):>{overall_size_width}} / {human_file_size} "
                     f"| {status_text} | {file.name}",
                     flush=True,
                 )
@@ -464,16 +468,16 @@ def main():
 
         print(
             f"{format_duration(elapsed)} "
-            f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total:>{overall_size_width}} "
+            f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total} "
             f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
-            f"{format_size(read):>{file_size_width}} / {human_file_size:>{file_size_width}} "
+            f"{format_size(read):>{overall_size_width}} / {human_file_size} "
             f"| {proc_status} | {file.name}",
             end="\r",
             flush=True,
         )
 
         with open(file, "rb") as f:
-            while chunk := f.read(65536):
+            while chunk := f.read(CHUNK_SIZE):
                 proc_status = format_status(
                     f"{proc_str} {render_braille_spinner(spin_step)}"
                 )
@@ -482,9 +486,6 @@ def main():
                 chunk_len = len(chunk)
                 read += chunk_len
                 total_read += chunk_len
-                overall_size_width = max(
-                    overall_size_width, len(format_size(total_read))
-                )
                 b3_hasher.update(chunk)
                 sha256_hasher.update(chunk)
 
@@ -497,9 +498,9 @@ def main():
                     file_pct = format_percentage(read, file_size)
                     print(
                         f"{format_duration(elapsed)} "
-                        f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total:>{overall_size_width}} "
+                        f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total} "
                         f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
-                        f"{format_size(read):>{file_size_width}} / {human_file_size:>{file_size_width}} "
+                        f"{format_size(read):>{overall_size_width}} / {human_file_size} "
                         f"| {proc_status} | {file.name}",
                         end="\r",
                         flush=True,
@@ -516,9 +517,9 @@ def main():
         file_pct = format_percentage(read, file_size)
         print(
             f"{format_duration(elapsed)} "
-            f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total:>{overall_size_width}} "
+            f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total} "
             f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
-            f"{format_size(read):>{file_size_width}} / {human_file_size:>{file_size_width}} "
+            f"{format_size(read):>{overall_size_width}} / {human_file_size} "
             f"| {status_text} | {file.name}",
             flush=True,
         )
