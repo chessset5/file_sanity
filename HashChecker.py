@@ -14,7 +14,7 @@ import os
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from decimal import ROUND_DOWN, Decimal
-from pathlib import Path
+from pathlib import Path, WindowsPath
 
 import blake3
 from dotenv import load_dotenv
@@ -47,17 +47,16 @@ DROP_RIPPLE: tuple[tuple[str, ...], ...] = (
     ("\u2800", "\u2800", "\u2800", "\u2800", "\u2800", "\u2800", "\u2800"),
 )
 
-ws = Path(__file__).parent
+WS: WindowsPath = WindowsPath(__file__).parent
+DATA_DIR: WindowsPath = WS / "data" / "checker"
 
-data_dir = ws / "data" / "checker"
-
-history_file = data_dir / ".checker.checked"
-added_file = data_dir / ".checker.added"
-missmatch_file = data_dir / ".checker.missmatch.csv"
-files_cache_file = data_dir / ".checker.files.csv"
+HISTORY_FILE: WindowsPath = DATA_DIR / ".checker.checked"
+ADDED_FILE: WindowsPath = DATA_DIR / ".checker.added"
+MISSING_FILE: WindowsPath = DATA_DIR / ".checker.missmatch.csv"
+FILE_CACHE_FILE: WindowsPath = DATA_DIR / ".checker.files.csv"
 
 
-for f in [history_file, added_file, missmatch_file]:
+for f in [HISTORY_FILE, ADDED_FILE, MISSING_FILE]:
     if not f.exists():
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text("")
@@ -178,7 +177,7 @@ def format_percentage(part: int, whole: int) -> str:
 
 
 def get_target_dir() -> Path:
-    load_dotenv(dotenv_path=ws / ".env")
+    load_dotenv(dotenv_path=WS / ".env")
     target = os.getenv("TARGET_DIR")
     if not target:
         raise ValueError("TARGET_DIR is not set in the .env file.")
@@ -258,7 +257,7 @@ def walk_files(
     directory: str | Path,
     followlinks: bool = False,
     sort_alphabetically: bool = SORT_ALPHABETICALLY,
-    cache_path: Path = files_cache_file,
+    cache_path: Path = FILE_CACHE_FILE,
     skip_verification: bool = SKIP_CACHE_VERIFICATION,
 ) -> list[tuple[int, Path]]:
     """Load (size, path) entries from cache_path or walk directory, then sort once."""
@@ -313,7 +312,7 @@ def walk_files(
 
 def load_check() -> set[str]:
     checked: set[str] = set()
-    with open(history_file, mode="r", encoding="utf-8") as rf:
+    with open(HISTORY_FILE, mode="r", encoding="utf-8") as rf:
         for line in rf:
             cleaned = line.rstrip("\r\n")
             if cleaned:
@@ -332,13 +331,13 @@ def process_hash(file: Path, chv: str, ext: str) -> str:
     hash_path = file.parent / f"{file.name}{ext}"
     if not hash_path.exists():
         hash_path.write_text(f"{chv}  {file.name}\n", encoding="utf-8")
-        with open(added_file, mode="a", encoding="utf-8") as wf:
+        with open(ADDED_FILE, mode="a", encoding="utf-8") as wf:
             wf.write(f"{hash_path}\n")
         return "missing"
 
     hash_value = get_existing_hash(file, ext)
     if chv != hash_value:
-        with open(missmatch_file, mode="a", encoding="utf-8", newline="") as wf:
+        with open(MISSING_FILE, mode="a", encoding="utf-8", newline="") as wf:
             writer = csv.writer(wf, lineterminator="\n")
             writer.writerow([str(hash_path), ext, hash_value, chv])
         return "miss-matched"
@@ -378,7 +377,7 @@ def finalize_file_result(
         file_key = str(file)
         if file_key not in checked:
             checked.add(file_key)
-            with open(history_file, mode="a", encoding="utf-8") as wf:
+            with open(HISTORY_FILE, mode="a", encoding="utf-8") as wf:
                 wf.write(f"{file}\n")
 
     return format_status(raw_status)
