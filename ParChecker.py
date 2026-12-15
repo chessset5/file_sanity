@@ -5,14 +5,17 @@ from pathlib import Path, WindowsPath
 
 from dotenv import load_dotenv
 
-load_dotenv()
-
-raw_target_dir = os.getenv("TARGET_DIR")
-if not raw_target_dir:
-    raise ValueError("TARGET_DIR is not set in .env")
-
-TARGET_DIR = WindowsPath(raw_target_dir)
+WS: WindowsPath = WindowsPath(__file__).parent
+DATA_DIR: WindowsPath = WS / "data" / "ParChecker"
 SKIP_EXTENSIONS = (".blak3", ".sha256", ".par2")
+
+
+def get_target_dir() -> Path:
+    load_dotenv(dotenv_path=WS / ".env")
+    target = os.getenv("TARGET_DIR")
+    if not target:
+        raise ValueError("TARGET_DIR is not set in the .env file.")
+    return Path(target).expanduser().resolve()
 
 
 def split_size(size_bytes: int) -> tuple[str, str]:
@@ -32,7 +35,7 @@ def collect_and_sort_verifiable_files(directory: Path) -> list[tuple[Path, int]]
         for filename in files:
             if filename.endswith(SKIP_EXTENSIONS):
                 continue
-            file_path = WindowsPath(root) / filename
+            file_path: WindowsPath = WindowsPath(root) / filename
             if not has_par2_file(file_path):
                 continue
             size = file_path.stat().st_size
@@ -112,4 +115,4 @@ def verify_par2_directory(directory: Path) -> None:
 
 
 if __name__ == "__main__":
-    verify_par2_directory(TARGET_DIR)
+    verify_par2_directory(get_target_dir())
