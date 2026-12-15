@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime
 from decimal import ROUND_DOWN, Decimal
 from pathlib import Path, WindowsPath
 
@@ -311,14 +312,16 @@ def load_check() -> set[str]:
 
 def append_error_record(file: Path, returncode: int, error_message: str) -> None:
     """
-    Append an error entry using the custom format:
-    Line 1: file path
-    Line 2: return code
-    Line 3+: fenced code block containing the error message
+    Append an error entry in order:
+    Line 1: timestamp (local system time)
+    Line 2: file path
+    Line 3: return code / error code
+    Line 4+: fenced code block containing the error status message
     Followed by a blank separator line.
     """
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     cleaned_msg = error_message.strip() or "(no error output captured)"
-    block = f"{file}\n{returncode}\n```\n{cleaned_msg}\n```\n\n"
+    block = f"{timestamp}\n{file}\n{returncode}\n```\n{cleaned_msg}\n```\n\n"
     with open(ERRORED_FILE, mode="a", encoding="utf-8") as wf:
         wf.write(block)
 
