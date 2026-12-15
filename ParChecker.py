@@ -28,7 +28,7 @@ CHUNK_SIZE = 65536
 BRAILLE_RAMP = "⠀⡀⡄⡆⡇⣇⣧⣷⣿"
 BARCODE_CHARS = " ▏▎▍▌▋▊▉█"
 BAR_WIDTH: int = 10
-STATUS_WIDTH: int = 34
+STATUS_WIDTH: int = 15
 SORT_ALPHABETICALLY = False
 SKIP_CACHE_VERIFICATION = True
 MAX_DURATION_SECONDS = (99 * 3600) + (59 * 60) + 59
@@ -223,7 +223,7 @@ def load_cached_files(
             return None
 
     entries: list[tuple[int, Path]] = []
-    total = len(cached_rows)
+    total: int = len(cached_rows)
     completed = 0
     last_len = 0
 
@@ -254,6 +254,7 @@ def walk_files(
     if not root.is_dir():
         raise NotADirectoryError(f"Not a directory: {root}")
 
+    entries: list[tuple[int, Path]] = []
     if cache_path.exists():
         print(f"reading from stored file ({cache_path.name})...", flush=True)
         entries = load_cached_files(
@@ -262,7 +263,6 @@ def walk_files(
             skip_verification=skip_verification,
         )
     else:
-        entries = []
         last_len = 0
 
         for dirpath, _, filenames in os.walk(root, followlinks=followlinks):
@@ -301,9 +301,9 @@ def walk_files(
 
 def load_check() -> set[str]:
     checked: set[str] = set()
-    with open(HISTORY_FILE, mode="r", encoding="utf-8") as rf:
+    with open(file=HISTORY_FILE, mode="r", encoding="utf-8") as rf:
         for line in rf:
-            cleaned = line.rstrip("\r\n")
+            cleaned: str = line.rstrip("\r\n")
             if cleaned:
                 checked.add(cleaned)
     return checked
@@ -318,13 +318,7 @@ def append_error_record(file: Path, returncode: int, error_message: str) -> None
     Followed by a blank separator line.
     """
     cleaned_msg = error_message.strip() or "(no error output captured)"
-    block = (
-        f"{file}\n"
-        f"{returncode}\n"
-        f"```\n"
-        f"{cleaned_msg}\n"
-        f"```\n\n"
-    )
+    block = f"{file}\n{returncode}\n```\n{cleaned_msg}\n```\n\n"
     with open(ERRORED_FILE, mode="a", encoding="utf-8") as wf:
         wf.write(block)
 
@@ -372,7 +366,6 @@ def finalize_par2_result(
     action: str,
     returncode: int,
     stderr_text: str,
-    checked: set[str],
 ) -> str:
     """Update logs for a completed par2 create or verify call and return status text."""
     if returncode != 0:
@@ -384,9 +377,7 @@ def finalize_par2_result(
         with open(ADDED_FILE, mode="a", encoding="utf-8") as wf:
             wf.write(f"{par2_file}\n")
 
-    file_key = str(file)
-    if file_key not in checked:
-        checked.add(file_key)
+    if action == "verify":
         with open(HISTORY_FILE, mode="a", encoding="utf-8") as wf:
             wf.write(f"{file}\n")
 
@@ -399,7 +390,7 @@ def main() -> None:
     target_dir: Path = get_target_dir()
 
     print("checking history...", flush=True)
-    checked = load_check()
+    checked: set[str] = load_check()
 
     print("finding files...", flush=True)
     all_files: list[tuple[int, Path]] = walk_files(target_dir)
@@ -461,18 +452,16 @@ def main() -> None:
 
                 elapsed = time.monotonic() - start_time
                 status_text = finalize_par2_result(
-                    file, action, returncode, stderr_text, checked
+                    file, action, returncode, stderr_text
                 )
                 overall_pct = format_percentage(total_read, total_process_size)
                 overall_bar = render_braille_bar(total_read, total_process_size)
-                file_bar = render_barcode_bar(file_size, file_size)
-                file_pct = format_percentage(file_size, file_size)
 
                 print(
                     f"{format_duration(elapsed)} "
                     f"[{idx:>{idx_width}}/{total_count}] "
                     f"{format_size(total_read):>{overall_size_width}} / {human_total} "
-                    f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
+                    f"{overall_pct} [{overall_bar}] | {format_size(file_size):>{overall_size_width}} "
                     f"| {status_text} | {file.name}",
                     flush=True,
                 )
@@ -486,14 +475,12 @@ def main() -> None:
         elapsed = time.monotonic() - start_time
         overall_pct = format_percentage(total_read, total_process_size)
         overall_bar = render_braille_bar(total_read, total_process_size)
-        file_bar = render_barcode_bar(0, file_size)
-        file_pct = format_percentage(0, file_size)
 
         print(
             f"{format_duration(elapsed)} "
             f"[{idx:>{idx_width}}/{total_count}] "
             f"{format_size(total_read):>{overall_size_width}} / {human_total} "
-            f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
+            f"{overall_pct} [{overall_bar}] | {format_size(file_size):>{overall_size_width}} "
             f"| {proc_status} | {file.name}",
             end="\r",
             flush=True,
@@ -503,19 +490,15 @@ def main() -> None:
         total_read += file_size
 
         elapsed = time.monotonic() - start_time
-        status_text = finalize_par2_result(
-            file, action, returncode, stderr_text, checked
-        )
+        status_text = finalize_par2_result(file, action, returncode, stderr_text)
         overall_pct = format_percentage(total_read, total_process_size)
         overall_bar = render_braille_bar(total_read, total_process_size)
-        file_bar = render_barcode_bar(file_size, file_size)
-        file_pct = format_percentage(file_size, file_size)
 
         print(
             f"{format_duration(elapsed)} "
             f"[{idx:>{idx_width}}/{total_count}] "
             f"{format_size(total_read):>{overall_size_width}} / {human_total} "
-            f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
+            f"{overall_pct} [{overall_bar}] | {format_size(file_size):>{overall_size_width}} "
             f"| {status_text} | {file.name}",
             flush=True,
         )
