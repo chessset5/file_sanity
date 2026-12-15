@@ -48,7 +48,7 @@ DROP_RIPPLE: tuple[tuple[str, ...], ...] = (
 )
 
 WS: WindowsPath = WindowsPath(__file__).parent
-DATA_DIR: WindowsPath = WS / "data" / "checker"
+DATA_DIR: WindowsPath = WS / "data" / "HashChecker"
 
 HISTORY_FILE: WindowsPath = DATA_DIR / ".checker.checked"
 ADDED_FILE: WindowsPath = DATA_DIR / ".checker.added"
