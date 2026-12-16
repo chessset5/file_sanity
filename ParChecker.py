@@ -21,19 +21,26 @@ from pathlib import Path, WindowsPath
 from dotenv import load_dotenv
 
 EXCLUDED_EXTENSIONS = (".par2", ".blak3", ".sha256")
+
 PARITY_PERCENT: int = 20
 MAX_WORKERS: int = 8
+
+BATCH_SIZE: int = 10
 SMALL_FILE_THRESHOLD = 1_000_000 * 32  # 32 MB threshold for pooled small files
 CHUNK_SIZE = 65536
 
 BRAILLE_RAMP = "⠀⡀⡄⡆⡇⣇⣧⣷⣿"
 BARCODE_CHARS = " ▏▎▍▌▋▊▉█"
+BRAILLE_INCREMENT = 1
+
 BAR_WIDTH: int = 10
 STATUS_WIDTH: int = 18
+
 SORT_ALPHABETICALLY = False
-SKIP_CACHE_VERIFICATION = True
+SKIP_CACHE_VERIFICATION = False
+
 MAX_DURATION_SECONDS = (99 * 3600) + (59 * 60) + 59
-BRAILLE_INCREMENT = 1
+
 
 DROP_RIPPLE: tuple[tuple[str, ...], ...] = (
     ("\u2800", "\u2800", "\u2800", "\u2806", "\u2800", "\u2800", "\u2800"),
@@ -442,33 +449,42 @@ def main() -> None:
     braille_step = 0
 
     if small_files:
-        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
-            future_meta = {
-                executor.submit(run_par2_for_file, file, par2_bin): (file_size, file)
-                for file_size, file in small_files
-            }
-            for future in as_completed(future_meta):
-                file_size, file = future_meta[future]
-                idx += 1
-                action, returncode, stderr_text = future.result()
+        # done in batches to allow a clean exit in the case of a sigexit sent from the terminal.
+        for start in range(0, len(small_files), BATCH_SIZE):
+            batch_small_files: list[tuple[int, Path]] = small_files[
+                start : start + BATCH_SIZE
+            ]
 
-                total_read += file_size
+            with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
+                future_meta = {
+                    executor.submit(run_par2_for_file, file, par2_bin): (
+                        file_size,
+                        file,
+                    )
+                    for file_size, file in batch_small_files
+                }
+                for future in as_completed(future_meta):
+                    file_size, file = future_meta[future]
+                    idx += 1
+                    action, returncode, stderr_text = future.result()
 
-                elapsed = time.monotonic() - start_time
-                status_text = finalize_par2_result(
-                    file, action, returncode, stderr_text
-                )
-                overall_pct = format_percentage(total_read, total_process_size)
-                overall_bar = render_braille_bar(total_read, total_process_size)
+                    total_read += file_size
 
-                print(
-                    f"{format_duration(elapsed)} "
-                    f"[{idx:>{idx_width}}/{total_count}] "
-                    f"{format_size(total_read):>{overall_size_width}} / {human_total} "
-                    f"{overall_pct} [{overall_bar}] | {format_size(file_size):>{overall_size_width}} "
-                    f"| {status_text} | {file.name}",
-                    flush=True,
-                )
+                    elapsed = time.monotonic() - start_time
+                    status_text = finalize_par2_result(
+                        file, action, returncode, stderr_text
+                    )
+                    overall_pct = format_percentage(total_read, total_process_size)
+                    overall_bar = render_braille_bar(total_read, total_process_size)
+
+                    print(
+                        f"{format_duration(elapsed)} "
+                        f"[{idx:>{idx_width}}/{total_count}] "
+                        f"{format_size(total_read):>{overall_size_width}} / {human_total} "
+                        f"{overall_pct} [{overall_bar}] | {format_size(file_size):>{overall_size_width}} "
+                        f"| {status_text} | {file.name}",
+                        flush=True,
+                    )
 
     for file_size, file in large_files:
         idx += 1

@@ -20,18 +20,24 @@ import blake3
 from dotenv import load_dotenv
 
 HASH_EXTENSIONS = (".blak3", ".sha256")
+
 BRAILLE_RAMP = "⠀⡀⡄⡆⡇⣇⣧⣷⣿"
 BARCODE_CHARS = " ▏▎▍▌▋▊▉█"
-MAX_WORKERS: int = 32
+BRAILLE_INCREMENT = 1
+
 BAR_WIDTH: int = 10
 STATUS_WIDTH: int = 34
+
+MAX_READ_WORKERS: int = 8
 SORT_ALPHABETICALLY = False
-SKIP_CACHE_VERIFICATION = True
+SKIP_CACHE_VERIFICATION = False
+
+MAX_WORKERS: int = 32
 MAX_DURATION_SECONDS = (99 * 3600) + (59 * 60) + 59
 SMALL_FILE_THRESHOLD = 1_000_000 * 32  # 1 MB // x
-MAX_READ_WORKERS: int = 8
+BATCH_SIZE = 10
+
 CHUNK_SIZE = 65536
-BRAILLE_INCREMENT = 1
 
 
 # Example with 7 cells so the wave travels farther before fading
@@ -436,34 +442,39 @@ def main():
     braille_step = 0
 
     if small_files:
-        with ThreadPoolExecutor(max_workers=MAX_READ_WORKERS) as executor:
-            future_meta = {
-                executor.submit(compute_file_hashes, file): (file_size, file)
-                for file_size, file in small_files
-            }
-            for future in as_completed(future_meta):
-                file_size, file = future_meta[future]
-                idx += 1
-                b3_hex, sha_hex = future.result()
+        # done in batches to allow a clean exit in the case of a sigexit sent from the terminal.
+        for start in range(0, len(small_files), BATCH_SIZE):
+            batch_small_files: list[tuple[int, Path]] = small_files[
+                start : start + BATCH_SIZE
+            ]
+            with ThreadPoolExecutor(max_workers=MAX_READ_WORKERS) as executor:
+                future_meta = {
+                    executor.submit(compute_file_hashes, file): (file_size, file)
+                    for file_size, file in batch_small_files
+                }
+                for future in as_completed(future_meta):
+                    file_size, file = future_meta[future]
+                    idx += 1
+                    b3_hex, sha_hex = future.result()
 
-                total_read += file_size
+                    total_read += file_size
 
-                elapsed: float = time.monotonic() - start_time
-                status_text = finalize_file_result(file, b3_hex, sha_hex, checked)
-                overall_pct = format_percentage(total_read, total_process_size)
-                overall_bar = render_braille_bar(total_read, total_process_size)
-                file_bar = render_barcode_bar(file_size, file_size)
-                file_pct = format_percentage(file_size, file_size)
-                human_file_size = format_size(file_size)
+                    elapsed: float = time.monotonic() - start_time
+                    status_text = finalize_file_result(file, b3_hex, sha_hex, checked)
+                    overall_pct = format_percentage(total_read, total_process_size)
+                    overall_bar = render_braille_bar(total_read, total_process_size)
+                    file_bar = render_barcode_bar(file_size, file_size)
+                    file_pct = format_percentage(file_size, file_size)
+                    human_file_size = format_size(file_size)
 
-                print(
-                    f"{format_duration(elapsed)} "
-                    f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total} "
-                    f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
-                    f"{format_size(file_size):>{overall_size_width}} / {human_file_size} "
-                    f"| {status_text} | {file.name}",
-                    flush=True,
-                )
+                    print(
+                        f"{format_duration(elapsed)} "
+                        f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total} "
+                        f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
+                        f"{format_size(file_size):>{overall_size_width}} / {human_file_size} "
+                        f"| {status_text} | {file.name}",
+                        flush=True,
+                    )
 
     for file_size, file in large_files:
         idx += 1
