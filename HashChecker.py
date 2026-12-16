@@ -11,10 +11,12 @@ Use the .env to point the checker at a directory to target.
 import csv
 import hashlib
 import os
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from decimal import ROUND_DOWN, Decimal
 from pathlib import Path, WindowsPath
+from typing import Any, cast
 
 import blake3
 from dotenv import load_dotenv
@@ -29,8 +31,6 @@ BAR_WIDTH: int = 10
 STATUS_WIDTH: int = 34
 
 MAX_READ_WORKERS: int = 8
-SORT_ALPHABETICALLY = False
-SKIP_CACHE_VERIFICATION = False
 
 MAX_WORKERS: int = 32
 MAX_DURATION_SECONDS = (99 * 3600) + (59 * 60) + 59
@@ -66,6 +66,9 @@ for f in [HISTORY_FILE, ADDED_FILE, MISSING_FILE]:
     if not f.exists():
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text("")
+
+write_lock = threading.Lock()
+loaded = False
 
 
 def render_braille_row(
@@ -182,12 +185,37 @@ def format_percentage(part: int, whole: int) -> str:
     return f"{f'{truncated:.2f}%':>7}"
 
 
+def get_env_val(value: str, default: Any | None = None):
+    global loaded
+    if not loaded:
+        load_dotenv(dotenv_path=WS / ".env")
+        loaded = True
+    target: str | None = os.getenv(value)
+    if not target and default is None:
+        raise ValueError(f"{value} is not set in the .env file.")
+    if not target and default is not None:
+        target = default
+    return target
+
+
 def get_target_dir() -> Path:
-    load_dotenv(dotenv_path=WS / ".env")
-    target = os.getenv("TARGET_DIR")
-    if not target:
-        raise ValueError("TARGET_DIR is not set in the .env file.")
-    return Path(target).expanduser().resolve()
+    return Path(cast(str, get_env_val("TARGET_DIR"))).expanduser().resolve()
+
+
+def get_option_alphabetical() -> bool:
+    return (
+        cast(str, get_env_val("SORT_ALPHABETICALLY", default="False")).strip().lower()
+        == "true"
+    )
+
+
+def get_option_skip_cache_verification() -> bool:
+    return (
+        cast(str, get_env_val("SKIP_CACHE_VERIFICATION", default="True"))
+        .strip()
+        .lower()
+        == "true"
+    )
 
 
 def render_bar(read_bytes: int, total_bytes: int) -> str:
@@ -209,9 +237,12 @@ def load_cached_files(
     cache_path: Path,
     followlinks: bool = False,
     max_workers: int = MAX_WORKERS,
-    skip_verification: bool = SKIP_CACHE_VERIFICATION,
+    skip_verification: bool | None = None,
 ) -> list[tuple[int, Path]]:
     """Load (size, path) rows from cache_path, optionally verifying in threads."""
+    if skip_verification is None:
+        skip_verification = get_option_skip_cache_verification()
+
     cached_rows: list[tuple[int, Path]] = []
     with open(cache_path, mode="r", encoding="utf-8", newline="") as rf:
         reader = csv.reader(rf)
@@ -262,11 +293,17 @@ def load_cached_files(
 def walk_files(
     directory: str | Path,
     followlinks: bool = False,
-    sort_alphabetically: bool = SORT_ALPHABETICALLY,
+    sort_alphabetically: bool | None = None,
     cache_path: Path = FILE_CACHE_FILE,
-    skip_verification: bool = SKIP_CACHE_VERIFICATION,
+    skip_verification: bool | None = None,
 ) -> list[tuple[int, Path]]:
     """Load (size, path) entries from cache_path or walk directory, then sort once."""
+    if skip_verification is None:
+        skip_verification = get_option_skip_cache_verification()
+
+    if sort_alphabetically is None:
+        sort_alphabetically = get_option_alphabetical()
+
     root = Path(directory)
     if not root.is_dir():
         raise NotADirectoryError(f"Not a directory: {root}")
@@ -302,7 +339,7 @@ def walk_files(
             print(" " * last_len, flush=True, end="\r")
         print(flush=True)
 
-        with open(cache_path, mode="w", encoding="utf-8", newline="") as wf:
+        with write_lock, open(cache_path, mode="w", encoding="utf-8", newline="") as wf:
             writer = csv.writer(wf, lineterminator="\n")
             for size, file_path in entries:
                 writer.writerow([str(file_path), size])
@@ -337,13 +374,16 @@ def process_hash(file: Path, chv: str, ext: str) -> str:
     hash_path = file.parent / f"{file.name}{ext}"
     if not hash_path.exists():
         hash_path.write_text(f"{chv}  {file.name}\n", encoding="utf-8")
-        with open(ADDED_FILE, mode="a", encoding="utf-8") as wf:
+        with write_lock, open(ADDED_FILE, mode="a", encoding="utf-8") as wf:
             wf.write(f"{hash_path}\n")
         return "missing"
 
     hash_value = get_existing_hash(file, ext)
     if chv != hash_value:
-        with open(MISSING_FILE, mode="a", encoding="utf-8", newline="") as wf:
+        with (
+            write_lock,
+            open(MISSING_FILE, mode="a", encoding="utf-8", newline="") as wf,
+        ):
             writer = csv.writer(wf, lineterminator="\n")
             writer.writerow([str(hash_path), ext, hash_value, chv])
         return "miss-matched"

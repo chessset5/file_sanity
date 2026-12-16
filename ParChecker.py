@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from decimal import ROUND_DOWN, Decimal
 from pathlib import Path, WindowsPath
+from typing import Any, cast
 
 from dotenv import load_dotenv
 
@@ -37,8 +38,6 @@ BRAILLE_INCREMENT = 1
 BAR_WIDTH: int = 10
 STATUS_WIDTH: int = 18
 
-SORT_ALPHABETICALLY = False
-SKIP_CACHE_VERIFICATION = False
 
 MAX_DURATION_SECONDS = (99 * 3600) + (59 * 60) + 59
 
@@ -69,6 +68,9 @@ for f in [HISTORY_FILE, ADDED_FILE, ERRORED_FILE]:
         f.write_text("", encoding="utf-8")
 
 print_lock = threading.Lock()
+write_lock = threading.Lock()
+loaded = False
+truthy: set[str] = {"1", "true", "on", "yes"}
 
 
 def resolve_par2_binary() -> str:
@@ -191,21 +193,48 @@ def format_percentage(part: int, whole: int) -> str:
     return f"{f'{truncated:.2f}%':>7}"
 
 
+def get_env_val(value: str, default: Any | None = None):
+    global loaded
+    if not loaded:
+        load_dotenv(dotenv_path=WS / ".env")
+        loaded = True
+    target: str | None = os.getenv(value)
+    if not target and default is None:
+        raise ValueError(f"{value} is not set in the .env file.")
+    if not target and default is not None:
+        target = default
+    return target
+
+
 def get_target_dir() -> Path:
-    load_dotenv(dotenv_path=WS / ".env")
-    target = os.getenv("TARGET_DIR")
-    if not target:
-        raise ValueError("TARGET_DIR is not set in the .env file.")
-    return Path(target).expanduser().resolve()
+    return Path(cast(str, get_env_val("TARGET_DIR"))).expanduser().resolve()
+
+
+def get_option_alphabetical() -> bool:
+    return (
+        cast(str, get_env_val("SORT_ALPHABETICALLY", default="False")).strip().lower()
+        in truthy
+    )
+
+
+def get_option_skip_cache_verification() -> bool:
+    return (
+        cast(str, get_env_val("SKIP_CACHE_VERIFICATION", default="True"))
+        .strip()
+        .lower()
+        in truthy
+    )
 
 
 def load_cached_files(
     cache_path: Path,
     followlinks: bool = False,
     max_workers: int = MAX_WORKERS,
-    skip_verification: bool = SKIP_CACHE_VERIFICATION,
+    skip_verification: bool | None = None,
 ) -> list[tuple[int, Path]]:
     """Load (size, path) rows from cache_path, optionally verifying in threads."""
+    if skip_verification is None:
+        skip_verification = get_option_skip_cache_verification()
     cached_rows: list[tuple[int, Path]] = []
     with open(cache_path, mode="r", encoding="utf-8", newline="") as rf:
         reader = csv.reader(rf)
@@ -256,14 +285,19 @@ def load_cached_files(
 def walk_files(
     directory: str | Path,
     followlinks: bool = False,
-    sort_alphabetically: bool = SORT_ALPHABETICALLY,
+    sort_alphabetically: bool | None = None,
     cache_path: Path = FILE_CACHE_FILE,
-    skip_verification: bool = SKIP_CACHE_VERIFICATION,
+    skip_verification: bool | None = None,
 ) -> list[tuple[int, Path]]:
     """Load (size, path) entries from cache_path or walk directory, then sort once."""
     root = Path(directory)
     if not root.is_dir():
         raise NotADirectoryError(f"Not a directory: {root}")
+
+    if sort_alphabetically is None:
+        sort_alphabetically = get_option_alphabetical()
+    if skip_verification is None:
+        skip_verification = get_option_skip_cache_verification()
 
     entries: list[tuple[int, Path]] = []
     if cache_path.exists():
@@ -296,7 +330,7 @@ def walk_files(
             print(" " * last_len, flush=True, end="\r")
         print(flush=True)
 
-        with open(cache_path, mode="w", encoding="utf-8", newline="") as wf:
+        with write_lock, open(cache_path, mode="w", encoding="utf-8", newline="") as wf:
             writer = csv.writer(wf, lineterminator="\n")
             for size, file_path in entries:
                 writer.writerow([str(file_path), size])
@@ -332,7 +366,7 @@ def append_error_record(file: Path, returncode: int, error_message: str) -> None
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     cleaned_msg = error_message.strip() or "(no error output captured)"
     block = f"{timestamp}\n{file}\n{returncode}\n```\n{cleaned_msg}\n```\n\n"
-    with open(ERRORED_FILE, mode="a", encoding="utf-8") as wf:
+    with write_lock, open(ERRORED_FILE, mode="a", encoding="utf-8") as wf:
         wf.write(block)
 
 
@@ -391,11 +425,11 @@ def finalize_par2_result(
 
     if action == "create":
         par2_file = get_par2_path(file)
-        with open(ADDED_FILE, mode="a", encoding="utf-8") as wf:
+        with write_lock, open(ADDED_FILE, mode="a", encoding="utf-8") as wf:
             wf.write(f"{par2_file}\n")
 
     if action == "verify":
-        with open(HISTORY_FILE, mode="a", encoding="utf-8") as wf:
+        with write_lock, open(HISTORY_FILE, mode="a", encoding="utf-8") as wf:
             wf.write(f"{file}\n")
 
     return format_status("verified" if action == "verify" else "created")
