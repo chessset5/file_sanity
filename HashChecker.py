@@ -408,7 +408,6 @@ def finalize_file_result(
     file: Path,
     b3_hex: str,
     sha_hex: str,
-    checked: set[str],
 ) -> str:
     """Write sidecar hashes, update logs, and return formatted status text."""
     b3_status = process_hash(file, b3_hex, HASH_EXTENSIONS[0])
@@ -416,15 +415,10 @@ def finalize_file_result(
 
     if b3_status == "matched" and sha_status == "matched":
         raw_status = "matched"
+        with write_lock, open(HISTORY_FILE, mode="a", encoding="utf-8") as wf:
+            wf.write(f"{file}\n")
     else:
         raw_status = f"blak3:{b3_status}, sha256:{sha_status}"
-
-    if "miss-matched" not in (b3_status, sha_status):
-        file_key = str(file)
-        if file_key not in checked:
-            checked.add(file_key)
-            with write_lock, open(HISTORY_FILE, mode="a", encoding="utf-8") as wf:
-                wf.write(f"{file}\n")
 
     return format_status(raw_status)
 
@@ -500,7 +494,7 @@ def main():
                     total_read += file_size
 
                     elapsed: float = time.monotonic() - start_time
-                    status_text = finalize_file_result(file, b3_hex, sha_hex, checked)
+                    status_text = finalize_file_result(file, b3_hex, sha_hex)
                     overall_pct = format_percentage(total_read, total_process_size)
                     overall_bar = render_braille_bar(total_read, total_process_size)
                     file_bar = render_barcode_bar(file_size, file_size)
@@ -578,7 +572,7 @@ def main():
 
         elapsed = time.monotonic() - start_time
         status_text = finalize_file_result(
-            file, b3_hasher.hexdigest(), sha256_hasher.hexdigest(), checked
+            file, b3_hasher.hexdigest(), sha256_hasher.hexdigest()
         )
         overall_pct = format_percentage(total_read, total_process_size)
         overall_bar = render_braille_bar(total_read, total_process_size)
