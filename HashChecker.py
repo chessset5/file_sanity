@@ -34,7 +34,7 @@ MAX_READ_WORKERS: int = 8
 
 MAX_WORKERS: int = 32
 MAX_DURATION_SECONDS = (99 * 3600) + (59 * 60) + 59
-SMALL_FILE_THRESHOLD = 1_000_000 * 32  # 1 MB // x
+SMALL_FILE_THRESHOLD = 1_000_000 * 32  # 1 MB * x
 BATCH_SIZE = 10
 
 CHUNK_SIZE = 65536
@@ -423,7 +423,7 @@ def finalize_file_result(
         file_key = str(file)
         if file_key not in checked:
             checked.add(file_key)
-            with open(HISTORY_FILE, mode="a", encoding="utf-8") as wf:
+            with write_lock, open(HISTORY_FILE, mode="a", encoding="utf-8") as wf:
                 wf.write(f"{file}\n")
 
     return format_status(raw_status)
