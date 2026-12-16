@@ -447,6 +447,7 @@ def run_par2_with_spinner(
     overall_size_width: int,
     human_total: str,
     start_time: float,
+    inner_start_time: float,
     braille_step: int,
     proc_str: str,
     print_lock: threading.Lock,
@@ -462,10 +463,12 @@ def run_par2_with_spinner(
             step += BRAILLE_INCREMENT
             proc_status = format_status(f"{proc_str} {render_braille_row(step)}")
             elapsed = time.monotonic() - start_time
+            inner_elapsed: float = time.monotonic() - inner_start_time
+
             overall_pct = format_percentage(total_read, total_process_size)
             overall_bar = render_braille_bar(total_read, total_process_size)
             line = (
-                f"{format_duration(elapsed)} "
+                f"{format_duration(elapsed)} {format_duration(inner_elapsed)} "
                 f"[{idx:>{idx_width}}/{total_count}] "
                 f"{format_size(total_read):>{overall_size_width}} / {human_total} "
                 f"{overall_pct} [{overall_bar}] | {format_size(file_size):>{overall_size_width}} "
@@ -582,12 +585,14 @@ def main() -> None:
         braille_step += BRAILLE_INCREMENT
         proc_status = format_status(f"{proc_str} {render_braille_row(braille_step)}")
 
-        elapsed = time.monotonic() - start_time
-        overall_pct = format_percentage(total_read, total_process_size)
-        overall_bar = render_braille_bar(total_read, total_process_size)
+        inner_start_time: float = time.monotonic()
+        overall_pct: str = format_percentage(total_read, total_process_size)
+        overall_bar: str = render_braille_bar(total_read, total_process_size)
 
-        initial_line = (
-            f"{format_duration(elapsed)} "
+        elapsed = time.monotonic() - start_time
+        inner_elapsed: float = time.monotonic() - inner_start_time
+        initial_line: str = (
+            f"{format_duration(elapsed)} {format_duration(inner_elapsed)} "
             f"[{idx:>{idx_width}}/{total_count}] "
             f"{format_size(total_read):>{overall_size_width}} / {human_total} "
             f"{overall_pct} [{overall_bar}] | {format_size(file_size):>{overall_size_width}} "
@@ -608,6 +613,7 @@ def main() -> None:
             overall_size_width=overall_size_width,
             human_total=human_total,
             start_time=start_time,
+            inner_start_time=inner_start_time,
             braille_step=braille_step,
             proc_str=proc_str,
             print_lock=print_lock,
@@ -615,12 +621,13 @@ def main() -> None:
         total_read += file_size
 
         elapsed = time.monotonic() - start_time
+        inner_elapsed: float = time.monotonic() - inner_start_time
         status_text = finalize_par2_result(file, action, returncode, stderr_text)
         overall_pct = format_percentage(total_read, total_process_size)
         overall_bar = render_braille_bar(total_read, total_process_size)
 
         final_line = (
-            f"{format_duration(elapsed)} "
+            f"{format_duration(elapsed)} {format_duration(inner_elapsed)} "
             f"[{idx:>{idx_width}}/{total_count}] "
             f"{format_size(total_read):>{overall_size_width}} / {human_total} "
             f"{overall_pct} [{overall_bar}] | {format_size(file_size):>{overall_size_width}} "
