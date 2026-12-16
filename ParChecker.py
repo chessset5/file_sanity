@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
@@ -66,6 +67,8 @@ for f in [HISTORY_FILE, ADDED_FILE, ERRORED_FILE]:
     if not f.exists():
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text("", encoding="utf-8")
+
+print_lock = threading.Lock()
 
 
 def resolve_par2_binary() -> str:
@@ -398,6 +401,56 @@ def finalize_par2_result(
     return format_status("verified" if action == "verify" else "created")
 
 
+def run_par2_with_spinner(
+    file: Path,
+    file_size: int,
+    par2_bin: str,
+    idx: int,
+    total_count: int,
+    idx_width: int,
+    total_read: int,
+    total_process_size: int,
+    overall_size_width: int,
+    human_total: str,
+    start_time: float,
+    braille_step: int,
+    proc_str: str,
+    print_lock: threading.Lock,
+    interval: float = 0.12,
+) -> tuple[str, int, str, int]:
+    """Run par2 while animating the Braille ripple on the current terminal line."""
+    stop_event = threading.Event()
+    step = braille_step
+
+    def _animate() -> None:
+        nonlocal step
+        while not stop_event.wait(interval):
+            step += BRAILLE_INCREMENT
+            proc_status = format_status(f"{proc_str} {render_braille_row(step)}")
+            elapsed = time.monotonic() - start_time
+            overall_pct = format_percentage(total_read, total_process_size)
+            overall_bar = render_braille_bar(total_read, total_process_size)
+            line = (
+                f"{format_duration(elapsed)} "
+                f"[{idx:>{idx_width}}/{total_count}] "
+                f"{format_size(total_read):>{overall_size_width}} / {human_total} "
+                f"{overall_pct} [{overall_bar}] | {format_size(file_size):>{overall_size_width}} "
+                f"| {proc_status} | {file.name}"
+            )
+            with print_lock:
+                print(line, end="\r", flush=True)
+
+    anim_thread = threading.Thread(target=_animate, daemon=True)
+    anim_thread.start()
+    try:
+        action, returncode, stderr_text = run_par2_for_file(file, par2_bin)
+    finally:
+        stop_event.set()
+        anim_thread.join()
+
+    return action, returncode, stderr_text, step
+
+
 def main() -> None:
     print("preprocessing...", flush=True)
     par2_bin = resolve_par2_binary()
@@ -499,17 +552,32 @@ def main() -> None:
         overall_pct = format_percentage(total_read, total_process_size)
         overall_bar = render_braille_bar(total_read, total_process_size)
 
-        print(
+        initial_line = (
             f"{format_duration(elapsed)} "
             f"[{idx:>{idx_width}}/{total_count}] "
             f"{format_size(total_read):>{overall_size_width}} / {human_total} "
             f"{overall_pct} [{overall_bar}] | {format_size(file_size):>{overall_size_width}} "
-            f"| {proc_status} | {file.name}",
-            end="\r",
-            flush=True,
+            f"| {proc_status} | {file.name}"
         )
+        with print_lock:
+            print(initial_line, end="\r", flush=True)
 
-        action, returncode, stderr_text = run_par2_for_file(file, par2_bin)
+        action, returncode, stderr_text, braille_step = run_par2_with_spinner(
+            file=file,
+            file_size=file_size,
+            par2_bin=par2_bin,
+            idx=idx,
+            total_count=total_count,
+            idx_width=idx_width,
+            total_read=total_read,
+            total_process_size=total_process_size,
+            overall_size_width=overall_size_width,
+            human_total=human_total,
+            start_time=start_time,
+            braille_step=braille_step,
+            proc_str=proc_str,
+            print_lock=print_lock,
+        )
         total_read += file_size
 
         elapsed = time.monotonic() - start_time
@@ -517,14 +585,15 @@ def main() -> None:
         overall_pct = format_percentage(total_read, total_process_size)
         overall_bar = render_braille_bar(total_read, total_process_size)
 
-        print(
+        final_line = (
             f"{format_duration(elapsed)} "
             f"[{idx:>{idx_width}}/{total_count}] "
             f"{format_size(total_read):>{overall_size_width}} / {human_total} "
             f"{overall_pct} [{overall_bar}] | {format_size(file_size):>{overall_size_width}} "
-            f"| {status_text} | {file.name}",
-            flush=True,
+            f"| {status_text} | {file.name}"
         )
+        with print_lock:
+            print(final_line, flush=True)
 
 
 if __name__ == "__main__":
