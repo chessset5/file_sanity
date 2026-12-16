@@ -384,7 +384,7 @@ def finalize_par2_result(
         return format_status(f"{action}:error({returncode})")
 
     if returncode == 3221225786:
-        return format_status("cancled")
+        return format_status("cancelled")
 
     if action == "create":
         par2_file = get_par2_path(file)
