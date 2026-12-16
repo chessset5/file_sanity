@@ -383,6 +383,9 @@ def finalize_par2_result(
         append_error_record(file, returncode, stderr_text)
         return format_status(f"{action}:error({returncode})")
 
+    if returncode == 3221225786:
+        return format_status("cancled")
+
     if action == "create":
         par2_file = get_par2_path(file)
         with open(ADDED_FILE, mode="a", encoding="utf-8") as wf:
