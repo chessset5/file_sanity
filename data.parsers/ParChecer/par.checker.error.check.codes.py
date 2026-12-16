@@ -11,6 +11,9 @@ ERRORED_FILE: WindowsPath = DATA_DIR / "ParChecker" / ".parchecker.errored"
 
 PARSER_ERROR_FILE: WindowsPath = DATA_DIR / "ParChecker.parser" / ".processed.errors"
 
+for f in [ERRORED_FILE, PARSER_ERROR_FILE]:
+    f.parent.mkdir(parents=True, exist_ok=True)
+
 
 def extract_error_codes(errored_path: Path) -> set[str]:
     """Return a set of all line-3 error codes from formatted error blocks."""
