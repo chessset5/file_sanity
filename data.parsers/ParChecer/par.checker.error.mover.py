@@ -180,11 +180,13 @@ def main() -> None:
             )
 
     elapsed: float = time.monotonic() - start_time
-    print(f"{format_duration(elapsed)} logging files")
+    print(f"{format_duration(elapsed)} hashing and logging files")
 
     with open(file=DATA_DIR / ".parser_to_move.csv", mode="w", encoding="utf-8") as wf:
         writer = csv.writer(wf, lineterminator="\n")
         for f in files_to_move:
+            elapsed: float = time.monotonic() - start_time
+            print(f"{format_duration(elapsed)} hashing {f}")
             writer.writerow([str(f), "blak3", file_blake3_hex(f)])
 
     elapsed: float = time.monotonic() - start_time
