@@ -371,7 +371,8 @@ def finalize_par2_result(
     stderr_text: str,
 ) -> str:
     """Update logs for a completed par2 create or verify call and return status text."""
-    if returncode != 0:
+    # 0 is success, 3221225786 is manual cancel
+    if returncode != 0 and returncode != 3221225786:
         append_error_record(file, returncode, stderr_text)
         return format_status(f"{action}:error({returncode})")
 
