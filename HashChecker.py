@@ -66,7 +66,7 @@ from extras.get_env import (
 )
 from extras.load_bars.barcode import render_barcode_bar
 from extras.load_bars.braille import render_braille_bar, render_braille_row
-from extras.pushover import send_pushover_notification
+from extras.pushover import can_send, send_pushover_notification
 from extras.time import get_local_datetime_ns, get_utc_datetime_ns
 
 write_lock = threading.Lock()
@@ -365,7 +365,7 @@ def main():
                         f"{format_duration(elapsed)} "
                         f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total} "
                         f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
-                        f"{format_size(file_size):>{overall_size_width}} / {human_file_size} "
+                        f"{format_size(file_size):>{overall_size_width}} / {human_file_size:>{overall_size_width}} "
                         f"| {status_text} | {file.name}",
                         flush=True,
                     )
@@ -395,7 +395,7 @@ def main():
             f"{format_duration(elapsed)} "
             f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total} "
             f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
-            f"{format_size(read):>{overall_size_width}} / {human_file_size} "
+            f"{format_size(read):>{overall_size_width}} / {human_file_size:>{overall_size_width}} "
             f"| {proc_status} | {file.name}",
             end="\r",
             flush=True,
@@ -425,7 +425,7 @@ def main():
                         f"{format_duration(elapsed)} "
                         f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total} "
                         f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
-                        f"{format_size(read):>{overall_size_width}} / {human_file_size} "
+                        f"{format_size(read):>{overall_size_width}} / {human_file_size:>{overall_size_width}} "
                         f"| {proc_status} | {file.name}",
                         end="\r",
                         flush=True,
@@ -444,7 +444,7 @@ def main():
             f"{format_duration(elapsed)} "
             f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total} "
             f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
-            f"{format_size(read):>{overall_size_width}} / {human_file_size} "
+            f"{format_size(read):>{overall_size_width}} / {human_file_size:>{overall_size_width}} "
             f"| {status_text} | {file.name}",
             flush=True,
         )
@@ -466,8 +466,9 @@ if __name__ == "__main__":
     f"Started at {start_local} ({start_global})\n"
     f"Ended at {end_local} ({end_global})\n"
 
-    send_pushover_notification(
-        message=msg,
-        title="Script Complete",
-        priority=0,
-    )
+    if can_send():
+        send_pushover_notification(
+            message=msg,
+            title="Script Complete",
+            priority=0,
+        )

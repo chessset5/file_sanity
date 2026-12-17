@@ -14,6 +14,17 @@ from extras.get_env import get_env_val  # noqa: E402
 PUSHOVER_API_URL = "https://api.pushover.net/1/messages.json"
 
 
+def can_send() -> bool:
+    token_env_key: str = "PUSHOVER_APP_TOKEN"
+    user_env_key: str = "PUSHOVER_USER_KEY"
+    try:
+        app_token = get_env_val(token_env_key)
+        user_key = get_env_val(user_env_key)
+    except ValueError:
+        return False
+    return True
+
+
 def send_pushover_notification(
     message: str,
     *,
