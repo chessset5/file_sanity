@@ -236,7 +236,7 @@ def process_hash(file: Path, chv: str, ext: str) -> str:
         hash_path.write_text(f"{chv}  {file.name}\n", encoding="utf-8")
         with write_lock, open(ADDED_FILE, mode="a", encoding="utf-8") as wf:
             wf.write(f"{hash_path}\n")
-        return "missing"
+        return "created"
 
     hash_value = get_existing_hash(file, ext)
     if chv != hash_value:
