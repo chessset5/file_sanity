@@ -462,9 +462,11 @@ if __name__ == "__main__":
     end_local = get_local_datetime_ns()
     end_global = get_utc_datetime_ns()
 
-    msg = f"HashChecker completed in {duration}\n"
-    f"Started at {start_local} ({start_global})\n"
-    f"Ended at {end_local} ({end_global})\n"
+    msg: str = (
+        f"{Path(__file__).name} completed in {duration}\n"
+        + f"Started at {start_local} ({start_global})\n"
+        + f"Ended at {end_local} ({end_global})\n"
+    )
 
     if can_send():
         send_pushover_notification(
