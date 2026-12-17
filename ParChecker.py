@@ -31,8 +31,7 @@ BATCH_SIZE: int = 10
 SMALL_FILE_THRESHOLD = 1_000_000 * 32  # 32 MB threshold for pooled small files
 CHUNK_SIZE = 65536
 
-BRAILLE_RAMP = "⠀⡀⡄⡆⡇⣇⣧⣷⣿"
-BARCODE_CHARS = " ▏▎▍▌▋▊▉█"
+
 BRAILLE_INCREMENT = 1
 
 BAR_WIDTH: int = 10
@@ -41,18 +40,6 @@ STATUS_WIDTH: int = 18
 
 MAX_DURATION_SECONDS = (99 * 3600) + (59 * 60) + 59
 
-
-DROP_RIPPLE: tuple[tuple[str, ...], ...] = (
-    ("\u2800", "\u2800", "\u2800", "\u2806", "\u2800", "\u2800", "\u2800"),
-    ("\u2800", "\u2800", "\u2806", "\u2836", "\u2806", "\u2800", "\u2800"),
-    ("\u2800", "\u2806", "\u2836", "\u28ff", "\u2836", "\u2806", "\u2800"),
-    ("\u2806", "\u2836", "\u28ff", "\u2836", "\u28ff", "\u2836", "\u2806"),
-    ("\u2836", "\u28ff", "\u2836", "\u2806", "\u2836", "\u28ff", "\u2836"),
-    ("\u28ff", "\u2836", "\u2806", "\u2800", "\u2806", "\u2836", "\u28ff"),
-    ("\u2836", "\u2806", "\u2800", "\u2800", "\u2800", "\u2806", "\u2836"),
-    ("\u2806", "\u2800", "\u2800", "\u2800", "\u2800", "\u2800", "\u2806"),
-    ("\u2800", "\u2800", "\u2800", "\u2800", "\u2800", "\u2800", "\u2800"),
-)
 
 WS: WindowsPath = WindowsPath(__file__).parent
 DATA_DIR: WindowsPath = WS / "data" / "ParChecker"
@@ -66,6 +53,16 @@ for f in [HISTORY_FILE, ADDED_FILE, ERRORED_FILE]:
     if not f.exists():
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text("", encoding="utf-8")
+
+
+# Adjust .parents[1] to match how many levels deep this file is from the workspace root
+WORKSPACE_ROOT: Path = Path(__file__).resolve().parents[1]
+if str(WORKSPACE_ROOT) not in sys.path:
+    sys.path.insert(0, str(WORKSPACE_ROOT))
+
+from extras.get_env import get_env_val  # noqa: E402
+from extras.load_bars.barcode import render_barcode_bar
+from extras.load_bars.braille import render_braille_bar, render_braille_row
 
 print_lock = threading.Lock()
 write_lock = threading.Lock()
@@ -95,13 +92,6 @@ def get_par2_path(file: Path) -> Path:
     return file.parent / f"{file.name}.par2"
 
 
-def render_braille_row(
-    step: int, frames: tuple[tuple[str, ...], ...] = DROP_RIPPLE
-) -> str:
-    """Return a multi-cell Braille ripple string for the given step."""
-    return "".join(frames[step % len(frames)])
-
-
 def format_duration(seconds: float) -> str:
     """Format non-negative seconds as [hh:mm:ss], capped at [99:59:59]."""
     clamped = max(0, min(MAX_DURATION_SECONDS, int(seconds)))
@@ -116,48 +106,7 @@ def format_status(status: str, width: int = STATUS_WIDTH) -> str:
     return status.ljust(width)
 
 
-def render_barcode_bar(
-    read_bytes: int, total_bytes: int, width: int = BAR_WIDTH
-) -> str:
-    if total_bytes <= 0:
-        return BARCODE_CHARS[-1] * width
-
-    ratio = max(0.0, min(1.0, read_bytes / total_bytes))
-    steps = len(BARCODE_CHARS) - 1
-    exact = ratio * width * steps
-    full_cells = int(exact // steps)
-    remainder = int(exact % steps)
-
-    if full_cells >= width:
-        return BARCODE_CHARS[-1] * width
-
-    current = BARCODE_CHARS[remainder] if full_cells < width else ""
-    empty = " " * max(0, width - full_cells - 1)
-    return (BARCODE_CHARS[-1] * full_cells) + current + empty
-
-
-def render_braille_bar(
-    read_bytes: int, total_bytes: int, width: int = BAR_WIDTH
-) -> str:
-    if total_bytes <= 0:
-        return BRAILLE_RAMP[-1] * width
-
-    ratio = max(0.0, min(1.0, read_bytes / total_bytes))
-    exact = ratio * width * (len(BRAILLE_RAMP) - 1)
-    full_cells = int(exact // (len(BRAILLE_RAMP) - 1))
-    remainder = int(exact % (len(BRAILLE_RAMP) - 1))
-
-    if full_cells >= width:
-        return BRAILLE_RAMP[-1] * width
-
-    current = BRAILLE_RAMP[remainder]
-    empty = BRAILLE_RAMP[0] * max(0, width - full_cells - 1)
-    return (BRAILLE_RAMP[-1] * full_cells) + current + empty
-
-
-def format_size(
-    size_bytes: int | float, binary: bool = False, precision: int = 2
-) -> str:
+def format_size(size_bytes: float, binary: bool = False, precision: int = 2) -> str:
     if size_bytes == 0:
         return "0 B"
 
@@ -191,19 +140,6 @@ def format_percentage(part: int, whole: int) -> str:
     pct = (Decimal(part) / Decimal(whole)) * Decimal(100)
     truncated = pct.quantize(Decimal("0.01"), rounding=ROUND_DOWN)
     return f"{f'{truncated:.2f}%':>7}"
-
-
-def get_env_val(value: str, default: Any | None = None):
-    global loaded
-    if not loaded:
-        load_dotenv(dotenv_path=WS / ".env")
-        loaded = True
-    target: str | None = os.getenv(value)
-    if not target and default is None:
-        raise ValueError(f"{value} is not set in the .env file.")
-    if not target and default is not None:
-        target = default
-    return target
 
 
 def get_target_dir() -> Path:

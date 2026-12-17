@@ -11,23 +11,30 @@ Use the .env to point the checker at a directory to target.
 import csv
 import hashlib
 import os
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from decimal import ROUND_DOWN, Decimal
 from pathlib import Path, WindowsPath
-from typing import Any, cast
+from typing import cast
 
 import blake3
-from dotenv import load_dotenv
+
+# Adjust .parents[1] to match how many levels deep this file is from the workspace root
+WORKSPACE_ROOT: Path = Path(__file__).resolve().parents[1]
+if str(WORKSPACE_ROOT) not in sys.path:
+    sys.path.insert(0, str(WORKSPACE_ROOT))
+
+from extras.get_env import get_env_val  # noqa: E402
+from extras.load_bars.barcode import render_barcode_bar
+from extras.load_bars.braille import render_braille_bar, render_braille_row
 
 HASH_EXTENSIONS = (".blak3", ".sha256")
 
-BRAILLE_RAMP = "⠀⡀⡄⡆⡇⣇⣧⣷⣿"
-BARCODE_CHARS = " ▏▎▍▌▋▊▉█"
+
 BRAILLE_INCREMENT = 1
 
-BAR_WIDTH: int = 10
 STATUS_WIDTH: int = 34
 
 MAX_READ_WORKERS: int = 8
@@ -39,19 +46,6 @@ BATCH_SIZE = 10
 
 CHUNK_SIZE = 65536
 
-
-# Example with 7 cells so the wave travels farther before fading
-DROP_RIPPLE: tuple[tuple[str, ...], ...] = (
-    ("\u2800", "\u2800", "\u2800", "\u2806", "\u2800", "\u2800", "\u2800"),
-    ("\u2800", "\u2800", "\u2806", "\u2836", "\u2806", "\u2800", "\u2800"),
-    ("\u2800", "\u2806", "\u2836", "\u28ff", "\u2836", "\u2806", "\u2800"),
-    ("\u2806", "\u2836", "\u28ff", "\u2836", "\u28ff", "\u2836", "\u2806"),
-    ("\u2836", "\u28ff", "\u2836", "\u2806", "\u2836", "\u28ff", "\u2836"),
-    ("\u28ff", "\u2836", "\u2806", "\u2800", "\u2806", "\u2836", "\u28ff"),
-    ("\u2836", "\u2806", "\u2800", "\u2800", "\u2800", "\u2806", "\u2836"),
-    ("\u2806", "\u2800", "\u2800", "\u2800", "\u2800", "\u2800", "\u2806"),
-    ("\u2800", "\u2800", "\u2800", "\u2800", "\u2800", "\u2800", "\u2800"),
-)
 
 WS: WindowsPath = WindowsPath(__file__).parent
 DATA_DIR: WindowsPath = WS / "data" / "HashChecker"
@@ -69,13 +63,6 @@ for f in [HISTORY_FILE, ADDED_FILE, MISSING_FILE]:
 
 write_lock = threading.Lock()
 loaded = False
-
-
-def render_braille_row(
-    step: int, frames: tuple[tuple[str, ...], ...] = DROP_RIPPLE
-) -> str:
-    """Return a multi-cell Braille ripple string for the given step."""
-    return "".join(frames[step % len(frames)])
 
 
 def format_duration(seconds: float) -> str:
@@ -106,45 +93,6 @@ def format_status(status: str, width: int = STATUS_WIDTH) -> str:
     if len(status) > width:
         return status
     return status.ljust(width)
-
-
-def render_barcode_bar(
-    read_bytes: int, total_bytes: int, width: int = BAR_WIDTH
-) -> str:
-    if total_bytes <= 0:
-        return BARCODE_CHARS[-1] * width
-
-    ratio = max(0.0, min(1.0, read_bytes / total_bytes))
-    steps = len(BARCODE_CHARS) - 1
-    exact = ratio * width * steps
-    full_cells = int(exact // steps)
-    remainder = int(exact % steps)
-
-    if full_cells >= width:
-        return BARCODE_CHARS[-1] * width
-
-    current = BARCODE_CHARS[remainder] if full_cells < width else ""
-    empty = " " * max(0, width - full_cells - 1)
-    return (BARCODE_CHARS[-1] * full_cells) + current + empty
-
-
-def render_braille_bar(
-    read_bytes: int, total_bytes: int, width: int = BAR_WIDTH
-) -> str:
-    if total_bytes <= 0:
-        return BRAILLE_RAMP[-1] * width
-
-    ratio = max(0.0, min(1.0, read_bytes / total_bytes))
-    exact = ratio * width * (len(BRAILLE_RAMP) - 1)
-    full_cells = int(exact // (len(BRAILLE_RAMP) - 1))
-    remainder = int(exact % (len(BRAILLE_RAMP) - 1))
-
-    if full_cells >= width:
-        return BRAILLE_RAMP[-1] * width
-
-    current = BRAILLE_RAMP[remainder]
-    empty = BRAILLE_RAMP[0] * max(0, width - full_cells - 1)
-    return (BRAILLE_RAMP[-1] * full_cells) + current + empty
 
 
 def format_size(
@@ -185,19 +133,6 @@ def format_percentage(part: int, whole: int) -> str:
     return f"{f'{truncated:.2f}%':>7}"
 
 
-def get_env_val(value: str, default: Any | None = None):
-    global loaded
-    if not loaded:
-        load_dotenv(dotenv_path=WS / ".env")
-        loaded = True
-    target: str | None = os.getenv(value)
-    if not target and default is None:
-        raise ValueError(f"{value} is not set in the .env file.")
-    if not target and default is not None:
-        target = default
-    return target
-
-
 def get_target_dir() -> Path:
     return Path(cast(str, get_env_val("TARGET_DIR"))).expanduser().resolve()
 
@@ -216,13 +151,6 @@ def get_option_skip_cache_verification() -> bool:
         .lower()
         == "true"
     )
-
-
-def render_bar(read_bytes: int, total_bytes: int) -> str:
-    if total_bytes <= 0:
-        return "=" * BAR_WIDTH
-    filled = min(BAR_WIDTH, int((read_bytes / total_bytes) * BAR_WIDTH))
-    return ("=" * filled).ljust(BAR_WIDTH)
 
 
 def get_file_size(file_path: str | Path) -> int:
