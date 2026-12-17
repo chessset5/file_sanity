@@ -7,3 +7,4 @@ def format_duration(seconds: float) -> str:
     hours, rem = divmod(clamped, 3600)
     minutes, secs = divmod(rem, 60)
     return f"[{hours:02d}:{minutes:02d}:{secs:02d}]"
+

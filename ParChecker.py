@@ -64,6 +64,8 @@ from extras.get_env import (
     get_option_skip_cache_verification,
 )
 from extras.load_bars.braille import render_braille_bar, render_braille_row
+from extras.pushover import send_pushover_notification
+from extras.time import get_local_datetime_ns, get_utc_datetime_ns
 
 print_lock = threading.Lock()
 write_lock = threading.Lock()
@@ -512,4 +514,23 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    start = time.monotonic()
+    start_local = get_local_datetime_ns()
+    start_global = get_utc_datetime_ns()
+
     main()
+
+    end = time.monotonic() - start
+    duration = format_duration(end)
+    end_local = get_local_datetime_ns()
+    end_global = get_utc_datetime_ns()
+
+    msg = f"HashChecker completed in {duration}\n"
+    f"Started at {start_local} ({start_global})\n"
+    f"Ended at {end_local} ({end_global})\n"
+
+    send_pushover_notification(
+        message=msg,
+        title="Script Complete",
+        priority=0,
+    )
