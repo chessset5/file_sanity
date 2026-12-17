@@ -37,7 +37,8 @@ cached_files: dict[Path, list[Path]] = {}
 
 
 def get_target_dir() -> Path:
-    return Path(cast(str, (get_env_val("BAD_TARGET_DIR")))).expanduser().resolve()
+    target = "BAD_TARGET_DIR"
+    return Path(cast(str, (get_env_val(target)))).expanduser().resolve()
 
 
 @dataclass
