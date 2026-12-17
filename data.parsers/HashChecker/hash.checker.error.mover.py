@@ -89,7 +89,10 @@ def get_target_dir() -> Path:
 def main():
     data: list[FileRecord] = parse_file_records(HASHER_MISSMATCHED_FILE)
 
-    set_paths: set[Path] = {d.path for d in data}
+    set_paths: set[Path] = set()
+    for d in data:
+        if d.path.exists():
+            set_paths.add(d.path)
 
     paths: list[Path] = list(set_paths)
     paths.sort()
