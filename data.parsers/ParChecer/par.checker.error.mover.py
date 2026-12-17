@@ -6,12 +6,13 @@ field as a separate attribute and providing a string formatter for writing.
 import csv
 import os
 import shutil
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path, WindowsPath
+from typing import cast
 
 from blake3 import blake3
-from dotenv import load_dotenv
 
 MAX_DURATION_SECONDS = (99 * 3600) + (59 * 60) + 59
 
@@ -23,16 +24,20 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 PARSER_ERROR_FILE: WindowsPath = DATA_DIR / ".processed.errors"
 
+# Adjust .parents[1] to match how many levels deep this file is from the workspace root
+WORKSPACE_ROOT: Path = WS
+if str(WORKSPACE_ROOT) not in sys.path:
+    sys.path.insert(0, str(WORKSPACE_ROOT))
+
+from extras.get_env import get_env_val
+from extras.pushover import can_send, send_pushover_notification
+from extras.time import get_local_datetime_ns, get_utc_datetime_ns
+
 cached_files: dict[Path, list[Path]] = {}
 
 
 def get_target_dir() -> Path:
-    target_val = "BAD_TARGET_DIR"
-    load_dotenv(dotenv_path=WS / ".env")
-    target: str | None = os.getenv(target_val)
-    if not target:
-        raise ValueError(f"{target_val} is not set in the .env file.")
-    return Path(target).expanduser().resolve()
+    return Path(cast(str, (get_env_val("BAD_TARGET_DIR")))).expanduser().resolve()
 
 
 @dataclass
@@ -199,4 +204,26 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    start = time.monotonic()
+    start_local = get_local_datetime_ns()
+    start_global = get_utc_datetime_ns()
+
     main()
+
+    end = time.monotonic() - start
+    duration = format_duration(end)
+    end_local = get_local_datetime_ns()
+    end_global = get_utc_datetime_ns()
+
+    msg: str = (
+        f"{Path(__file__).name} completed in {duration}\n"
+        + f"Started at {start_local} ({start_global})\n"
+        + f"Ended at {end_local} ({end_global})\n"
+    )
+
+    if can_send():
+        send_pushover_notification(
+            message=msg,
+            title="Script Complete",
+            priority=0,
+        )
