@@ -7,12 +7,11 @@ Moves missmatched files from their orignal location into a validation location t
 from __future__ import annotations
 
 import csv
-import os
 import shutil
 import sys
 import time
 from dataclasses import dataclass
-from pathlib import Path, PureWindowsPath, WindowsPath
+from pathlib import Path, WindowsPath
 from typing import cast
 
 WS: WindowsPath = WindowsPath(__file__).parents[2]
