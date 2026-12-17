@@ -25,7 +25,7 @@ HASH_EXTENSIONS = (".blak3", ".sha256")
 
 BRAILLE_INCREMENT = 1
 
-STATUS_WIDTH: int = 34
+STATUS_WIDTH: int = 19
 
 MAX_READ_WORKERS: int = 8
 
@@ -251,17 +251,17 @@ def process_hash(file: Path, chv: str, ext: str) -> str:
     return "matched"
 
 
-def compute_file_hashes(file: Path) -> tuple[str, str]:
+def compute_file_hashes(file: Path) -> tuple[str, str, float]:
     """Compute (blake3_hex, sha256_hex) for a single file."""
     b3_hasher = blake3.blake3()
     sha256_hasher = hashlib.sha256()
-
+    start = time.monotonic()
     with open(file, "rb") as f:
         while chunk := f.read(CHUNK_SIZE):
             b3_hasher.update(chunk)
             sha256_hasher.update(chunk)
 
-    return b3_hasher.hexdigest(), sha256_hasher.hexdigest()
+    return b3_hasher.hexdigest(), sha256_hasher.hexdigest(), (time.monotonic() - start)
 
 
 def finalize_file_result(
@@ -349,7 +349,7 @@ def main():
                 for future in as_completed(future_meta):
                     file_size, file = future_meta[future]
                     idx += 1
-                    b3_hex, sha_hex = future.result()
+                    b3_hex, sha_hex, thread_duration = future.result()
 
                     total_read += file_size
 
@@ -362,13 +362,16 @@ def main():
                     human_file_size = format_size(file_size)
 
                     print(
-                        f"{format_duration(elapsed)} "
+                        f"{format_duration(elapsed)}{format_duration(thread_duration)}"
                         f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total} "
                         f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
                         f"{format_size(file_size):>{overall_size_width}} / {human_file_size:>{overall_size_width}} "
                         f"| {status_text} | {file.name}",
                         flush=True,
                     )
+
+    spacer = 52
+    print(("=" * spacer) + " big files " + ("=" * spacer))
 
     for file_size, file in large_files:
         idx += 1
@@ -386,13 +389,15 @@ def main():
         )
 
         elapsed = time.monotonic() - start_time
-        overall_pct = format_percentage(total_read, total_process_size)
-        overall_bar = render_braille_bar(total_read, total_process_size)
-        file_bar = render_barcode_bar(0, file_size)
-        file_pct = format_percentage(0, file_size)
+        overall_pct: str = format_percentage(total_read, total_process_size)
+        overall_bar: str = render_braille_bar(total_read, total_process_size)
+        file_bar: str = render_barcode_bar(0, file_size)
+        file_pct: str = format_percentage(0, file_size)
 
+        inner_start: float = time.monotonic()
+        inner_elapse: float = time.monotonic() - inner_start
         print(
-            f"{format_duration(elapsed)} "
+            f"{format_duration(elapsed)}{format_duration(inner_elapse)}"
             f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total} "
             f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
             f"{format_size(read):>{overall_size_width}} / {human_file_size:>{overall_size_width}} "
@@ -421,8 +426,10 @@ def main():
                     overall_bar = render_braille_bar(total_read, total_process_size)
                     file_bar = render_barcode_bar(read, file_size)
                     file_pct = format_percentage(read, file_size)
+                    inner_elapse: float = time.monotonic() - inner_start
+
                     print(
-                        f"{format_duration(elapsed)} "
+                        f"{format_duration(elapsed)}{format_duration(inner_elapse)}"
                         f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total} "
                         f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
                         f"{format_size(read):>{overall_size_width}} / {human_file_size:>{overall_size_width}} "
@@ -440,8 +447,10 @@ def main():
         overall_bar = render_braille_bar(total_read, total_process_size)
         file_bar = render_barcode_bar(read, file_size)
         file_pct = format_percentage(read, file_size)
+        inner_elapse: float = time.monotonic() - inner_start
+
         print(
-            f"{format_duration(elapsed)} "
+            f"{format_duration(elapsed)}{format_duration(inner_elapse)}"
             f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total} "
             f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
             f"{format_size(read):>{overall_size_width}} / {human_file_size:>{overall_size_width}} "
