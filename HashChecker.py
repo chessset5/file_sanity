@@ -15,20 +15,10 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from decimal import ROUND_DOWN, Decimal
 from pathlib import Path, WindowsPath
 from typing import cast
 
 import blake3
-
-# Adjust .parents[1] to match how many levels deep this file is from the workspace root
-WORKSPACE_ROOT: Path = Path(__file__).resolve().parents[1]
-if str(WORKSPACE_ROOT) not in sys.path:
-    sys.path.insert(0, str(WORKSPACE_ROOT))
-
-from extras.get_env import get_env_val  # noqa: E402
-from extras.load_bars.barcode import render_barcode_bar
-from extras.load_bars.braille import render_braille_bar, render_braille_row
 
 HASH_EXTENSIONS = (".blak3", ".sha256")
 
@@ -40,7 +30,6 @@ STATUS_WIDTH: int = 34
 MAX_READ_WORKERS: int = 8
 
 MAX_WORKERS: int = 32
-MAX_DURATION_SECONDS = (99 * 3600) + (59 * 60) + 59
 SMALL_FILE_THRESHOLD = 1_000_000 * 32  # 1 MB * x
 BATCH_SIZE = 10
 
@@ -61,16 +50,25 @@ for f in [HISTORY_FILE, ADDED_FILE, MISSING_FILE]:
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text("")
 
+# Adjust .parents[1] to match how many levels deep this file is from the workspace root
+WORKSPACE_ROOT: Path = WS
+if str(WORKSPACE_ROOT) not in sys.path:
+    sys.path.insert(0, str(WORKSPACE_ROOT))
+
+from extras.formatter.file_size import format_size
+from extras.formatter.percentages import format_percentage
+from extras.formatter.status import format_status
+from extras.formatter.time import format_duration
+from extras.get_env import (
+    get_env_val,
+    get_option_alphabetical,
+    get_option_skip_cache_verification,
+)
+from extras.load_bars.barcode import render_barcode_bar
+from extras.load_bars.braille import render_braille_bar, render_braille_row
+
 write_lock = threading.Lock()
 loaded = False
-
-
-def format_duration(seconds: float) -> str:
-    """Format non-negative seconds as [hh:mm:ss], capped at [99:59:59]."""
-    clamped = max(0, min(MAX_DURATION_SECONDS, int(seconds)))
-    hours, rem = divmod(clamped, 3600)
-    minutes, secs = divmod(rem, 60)
-    return f"[{hours:02d}:{minutes:02d}:{secs:02d}]"
 
 
 def calc_eta_seconds(elapsed: float, total_read: int, total_process_size: int) -> float:
@@ -89,76 +87,8 @@ def calc_eta_seconds(elapsed: float, total_read: int, total_process_size: int) -
     return remaining_bytes / bytes_per_sec
 
 
-def format_status(status: str, width: int = STATUS_WIDTH) -> str:
-    if len(status) > width:
-        return status
-    return status.ljust(width)
-
-
-def format_size(
-    size_bytes: int | float, binary: bool = False, precision: int = 2
-) -> str:
-    if size_bytes == 0:
-        return "0 B"
-
-    sign = "-" if size_bytes < 0 else ""
-    size = abs(float(size_bytes))
-
-    base = 1024 if binary else 1000
-    units = (
-        ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"]
-        if binary
-        else ["B", "KB", "MB", "GB", "TB", "PB", "EB"]
-    )
-
-    for unit in units[:-1]:
-        if size < base:
-            break
-        size /= base
-    else:
-        unit = units[-1]
-
-    if unit == "B":
-        return f"{sign}{int(size)} B"
-    return f"{sign}{size:.{precision}f} {unit}"
-
-
-def format_percentage(part: int, whole: int) -> str:
-    """Format (part / whole) as a right-aligned percentage truncated to 2 decimals."""
-    if whole == 0:
-        return f"{'0.00%':>7}"
-
-    pct = (Decimal(part) / Decimal(whole)) * Decimal(100)
-    truncated = pct.quantize(Decimal("0.01"), rounding=ROUND_DOWN)
-    return f"{f'{truncated:.2f}%':>7}"
-
-
 def get_target_dir() -> Path:
     return Path(cast(str, get_env_val("TARGET_DIR"))).expanduser().resolve()
-
-
-def get_option_alphabetical() -> bool:
-    return (
-        cast(str, get_env_val("SORT_ALPHABETICALLY", default="False")).strip().lower()
-        == "true"
-    )
-
-
-def get_option_skip_cache_verification() -> bool:
-    return (
-        cast(str, get_env_val("SKIP_CACHE_VERIFICATION", default="True"))
-        .strip()
-        .lower()
-        == "true"
-    )
-
-
-def get_file_size(file_path: str | Path) -> int:
-    """Return the size of a file in bytes."""
-    path = Path(file_path)
-    if not path.is_file():
-        raise FileNotFoundError(f"File not found or not a regular file: {path}")
-    return path.stat().st_size
 
 
 def load_cached_files(
@@ -348,7 +278,7 @@ def finalize_file_result(
     else:
         raw_status = f"blak3:{b3_status}, sha256:{sha_status}"
 
-    return format_status(raw_status)
+    return format_status(raw_status, STATUS_WIDTH)
 
 
 def main():
@@ -449,7 +379,9 @@ def main():
         read = 0
 
         braille_step += BRAILLE_INCREMENT
-        proc_status = format_status(f"{proc_str} {render_braille_row(braille_step)}")
+        proc_status = format_status(
+            f"{proc_str} {render_braille_row(braille_step)}", STATUS_WIDTH
+        )
 
         elapsed = time.monotonic() - start_time
         overall_pct = format_percentage(total_read, total_process_size)
@@ -471,7 +403,7 @@ def main():
             while chunk := f.read(CHUNK_SIZE):
                 braille_step += BRAILLE_INCREMENT
                 proc_status = format_status(
-                    f"{proc_str} {render_braille_row(braille_step)}"
+                    f"{proc_str} {render_braille_row(braille_step)}", STATUS_WIDTH
                 )
 
                 chunk_len = len(chunk)

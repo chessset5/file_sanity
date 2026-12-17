@@ -16,11 +16,8 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
-from decimal import ROUND_DOWN, Decimal
 from pathlib import Path, WindowsPath
-from typing import Any, cast
-
-from dotenv import load_dotenv
+from typing import cast
 
 EXCLUDED_EXTENSIONS = (".par2", ".blak3", ".sha256")
 
@@ -38,9 +35,6 @@ BAR_WIDTH: int = 10
 STATUS_WIDTH: int = 18
 
 
-MAX_DURATION_SECONDS = (99 * 3600) + (59 * 60) + 59
-
-
 WS: WindowsPath = WindowsPath(__file__).parent
 DATA_DIR: WindowsPath = WS / "data" / "ParChecker"
 
@@ -56,18 +50,24 @@ for f in [HISTORY_FILE, ADDED_FILE, ERRORED_FILE]:
 
 
 # Adjust .parents[1] to match how many levels deep this file is from the workspace root
-WORKSPACE_ROOT: Path = Path(__file__).resolve().parents[1]
+WORKSPACE_ROOT: Path = WS
 if str(WORKSPACE_ROOT) not in sys.path:
     sys.path.insert(0, str(WORKSPACE_ROOT))
 
-from extras.get_env import get_env_val  # noqa: E402
-from extras.load_bars.barcode import render_barcode_bar
+from extras.formatter.file_size import format_size
+from extras.formatter.percentages import format_percentage
+from extras.formatter.status import format_status
+from extras.formatter.time import format_duration
+from extras.get_env import (
+    get_env_val,
+    get_option_alphabetical,
+    get_option_skip_cache_verification,
+)
 from extras.load_bars.braille import render_braille_bar, render_braille_row
 
 print_lock = threading.Lock()
 write_lock = threading.Lock()
 loaded = False
-truthy: set[str] = {"1", "true", "on", "yes"}
 
 
 def resolve_par2_binary() -> str:
@@ -92,74 +92,8 @@ def get_par2_path(file: Path) -> Path:
     return file.parent / f"{file.name}.par2"
 
 
-def format_duration(seconds: float) -> str:
-    """Format non-negative seconds as [hh:mm:ss], capped at [99:59:59]."""
-    clamped = max(0, min(MAX_DURATION_SECONDS, int(seconds)))
-    hours, rem = divmod(clamped, 3600)
-    minutes, secs = divmod(rem, 60)
-    return f"[{hours:02d}:{minutes:02d}:{secs:02d}]"
-
-
-def format_status(status: str, width: int = STATUS_WIDTH) -> str:
-    if len(status) > width:
-        return status
-    return status.ljust(width)
-
-
-def format_size(size_bytes: float, binary: bool = False, precision: int = 2) -> str:
-    if size_bytes == 0:
-        return "0 B"
-
-    sign = "-" if size_bytes < 0 else ""
-    size = abs(float(size_bytes))
-
-    base = 1024 if binary else 1000
-    units = (
-        ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"]
-        if binary
-        else ["B", "KB", "MB", "GB", "TB", "PB", "EB"]
-    )
-
-    for unit in units[:-1]:
-        if size < base:
-            break
-        size /= base
-    else:
-        unit = units[-1]
-
-    if unit == "B":
-        return f"{sign}{int(size)} B"
-    return f"{sign}{size:.{precision}f} {unit}"
-
-
-def format_percentage(part: int, whole: int) -> str:
-    """Format (part / whole) as a right-aligned percentage truncated to 2 decimals."""
-    if whole == 0:
-        return f"{'0.00%':>7}"
-
-    pct = (Decimal(part) / Decimal(whole)) * Decimal(100)
-    truncated = pct.quantize(Decimal("0.01"), rounding=ROUND_DOWN)
-    return f"{f'{truncated:.2f}%':>7}"
-
-
 def get_target_dir() -> Path:
     return Path(cast(str, get_env_val("TARGET_DIR"))).expanduser().resolve()
-
-
-def get_option_alphabetical() -> bool:
-    return (
-        cast(str, get_env_val("SORT_ALPHABETICALLY", default="False")).strip().lower()
-        in truthy
-    )
-
-
-def get_option_skip_cache_verification() -> bool:
-    return (
-        cast(str, get_env_val("SKIP_CACHE_VERIFICATION", default="True"))
-        .strip()
-        .lower()
-        in truthy
-    )
 
 
 def load_cached_files(
@@ -354,10 +288,10 @@ def finalize_par2_result(
     # 0 is success, 3221225786 is manual cancel
     if returncode != 0 and returncode != 3221225786:
         append_error_record(file, returncode, stderr_text)
-        return format_status(f"{action}:error({returncode})")
+        return format_status(f"{action}:error({returncode})", STATUS_WIDTH)
 
     if returncode == 3221225786:
-        return format_status("cancelled")
+        return format_status("cancelled", STATUS_WIDTH)
 
     if action == "create":
         par2_file = get_par2_path(file)
@@ -368,7 +302,7 @@ def finalize_par2_result(
         with write_lock, open(HISTORY_FILE, mode="a", encoding="utf-8") as wf:
             wf.write(f"{file}\n")
 
-    return format_status("verified" if action == "verify" else "created")
+    return format_status("verified" if action == "verify" else "created", STATUS_WIDTH)
 
 
 def run_par2_with_spinner(
@@ -397,7 +331,9 @@ def run_par2_with_spinner(
         nonlocal step
         while not stop_event.wait(interval):
             step += BRAILLE_INCREMENT
-            proc_status = format_status(f"{proc_str} {render_braille_row(step)}")
+            proc_status = format_status(
+                f"{proc_str} {render_braille_row(step)}", STATUS_WIDTH
+            )
             elapsed = time.monotonic() - start_time
             inner_elapsed: float = time.monotonic() - inner_start_time
 
@@ -519,7 +455,9 @@ def main() -> None:
         idx += 1
 
         braille_step += BRAILLE_INCREMENT
-        proc_status = format_status(f"{proc_str} {render_braille_row(braille_step)}")
+        proc_status = format_status(
+            f"{proc_str} {render_braille_row(braille_step)}", STATUS_WIDTH
+        )
 
         inner_start_time: float = time.monotonic()
         overall_pct: str = format_percentage(total_read, total_process_size)
