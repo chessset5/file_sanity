@@ -353,8 +353,9 @@ def main():
 
                     total_read += file_size
 
-                    elapsed: float = time.monotonic() - start_time
                     status_text = finalize_file_result(file, b3_hex, sha_hex)
+
+                    elapsed: float = time.monotonic() - start_time
                     overall_pct = format_percentage(total_read, total_process_size)
                     overall_bar = render_braille_bar(total_read, total_process_size)
                     file_bar = render_barcode_bar(file_size, file_size)
@@ -439,10 +440,11 @@ def main():
                     )
                     marker += increment
 
-        elapsed = time.monotonic() - start_time
         status_text = finalize_file_result(
             file, b3_hasher.hexdigest(), sha256_hasher.hexdigest()
         )
+
+        elapsed = time.monotonic() - start_time
         overall_pct = format_percentage(total_read, total_process_size)
         overall_bar = render_braille_bar(total_read, total_process_size)
         file_bar = render_barcode_bar(read, file_size)
