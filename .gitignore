@@ -3,3 +3,4 @@
 extra/
 data/
 .hidden/
+__pycache__/
