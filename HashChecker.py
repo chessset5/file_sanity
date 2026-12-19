@@ -199,10 +199,10 @@ def walk_files(
             print(" " * last_len, flush=True, end="\r")
         print(flush=True)
 
-        with write_lock, open(cache_path, mode="w", encoding="utf-8", newline="") as wf:
-            writer = csv.writer(wf, lineterminator="\n")
-            for size, file_path in entries:
-                writer.writerow([str(file_path), size])
+        # with write_lock, open(cache_path, mode="w", encoding="utf-8", newline="") as wf:
+        #     writer = csv.writer(wf, lineterminator="\n")
+        #     for size, file_path in entries:
+        #         writer.writerow([str(file_path), size])
 
     print("sorting...", flush=True)
     if sort_alphabetically:
