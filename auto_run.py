@@ -24,6 +24,10 @@ from extras.pushover import can_send, send_pushover_notification
 from extras.time import get_local_datetime_ns, get_utc_datetime_ns
 from HashChecker import main as hasher_main
 from ParChecker import main as par_main
+from Parsers.HashChecker.MoveErroredHashes import HASHER_MISSMATCHED_FILE
+from Parsers.HashChecker.MoveErroredHashes import main as hash_error_move_main
+from Parsers.ParChecer.LoadErrorFile import main as par_error_load_main
+from Parsers.ParChecer.MoveErroredPars import main as par_error_move_main
 
 
 def get_target_dir() -> Path:
@@ -49,9 +53,34 @@ def copy_via_teracopy(from_dir: Path, to_dir: Path) -> None:
 def main():
     print("running AutoScript")
 
+    if PAR_ERRORED_FILE.exists():
+        rename = True
+        new_name = PAR_ERRORED_FILE.name + "0"
+        while rename:
+            if PAR_ERRORED_FILE.with_name(new_name).exists():
+                new_name += "0"
+            else:
+                PAR_ERRORED_FILE.rename(PAR_ERRORED_FILE.with_name(new_name))
+                rename = False
     par_main()
-    
+    if PAR_ERRORED_FILE.exists():
+        par_error_load_main()
+        par_error_move_main()
+        par_main()
+
+    if HASH_MISSING_FILE.exists():
+        rename = True
+        new_name = HASH_MISSING_FILE.name + "0"
+        while rename:
+            if HASH_MISSING_FILE.with_name(new_name).exists():
+                new_name += "0"
+            else:
+                HASH_MISSING_FILE.rename(HASH_MISSING_FILE.with_name(new_name))
+                rename = False
     hasher_main()
+    if HASHER_MISSMATCHED_FILE.exists():
+        hash_error_move_main()
+        hasher_main()
 
     target_dir = get_target_dir()
     backup_root = get_backup_dir()
@@ -63,7 +92,11 @@ if __name__ == "__main__":
     start_local = get_local_datetime_ns()
     start_global = get_utc_datetime_ns()
 
-    main()
+    msg_e = ""
+    try:
+        main()
+    except Exception as e:
+        msg_e = str(e)
 
     end = time.monotonic() - start
     duration = format_duration(end)
@@ -74,11 +107,11 @@ if __name__ == "__main__":
         f"{Path(__file__).name} completed in {duration}\n"
         + f"Started at {start_local} ({start_global})\n"
         + f"Ended at {end_local} ({end_global})\n"
-    )
+    ) + msg_e
 
     if can_send():
         send_pushover_notification(
             message=msg,
             title="Script Complete",
-            priority=0,
+            priority=2 if msg_e else 0,
         )
