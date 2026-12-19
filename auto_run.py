@@ -39,9 +39,8 @@ def get_backup_dir() -> Path:
 
 
 def copy_via_teracopy(from_dir: Path, to_dir: Path) -> None:
-    dir: Path = from_dir if from_dir.is_dir() else from_dir.parent
     subprocess.Popen(
-        ["TeraCopy.exe", "Copy", str(dir), to_dir, "/SkipAll"],
+        ["TeraCopy.exe", "Copy", str(from_dir), to_dir, "/SkipAll"],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -105,6 +104,7 @@ if __name__ == "__main__":
 
     msg: str = (
         f"{Path(__file__).name} completed in {duration}\n"
+        + "Files sent to TeraCopy"
         + f"Started at {start_local} ({start_global})\n"
         + f"Ended at {end_local} ({end_global})\n"
     ) + msg_e
