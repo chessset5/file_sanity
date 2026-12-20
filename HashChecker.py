@@ -364,6 +364,8 @@ def finalize_file_result(
 
 
 def main():
+    print("Starting Mass Hash")
+
     print("preprocessing...", flush=True)
     target_dir: Path = get_target_dir()
 
