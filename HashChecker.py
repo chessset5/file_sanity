@@ -19,6 +19,7 @@ from pathlib import Path, WindowsPath
 from typing import cast
 
 import blake3
+import psutil
 
 HASH_EXTENSIONS = (".blak3", ".sha256")
 
@@ -70,6 +71,7 @@ from extras.pushover import can_send, send_pushover_notification
 from extras.time import get_local_datetime_ns, get_utc_datetime_ns
 
 write_lock = threading.Lock()
+print_lock = threading.Lock()
 loaded = False
 
 
@@ -251,17 +253,95 @@ def process_hash(file: Path, chv: str, ext: str) -> str:
     return "matched"
 
 
+def _get_available_ram_bytes() -> int | None:
+    """Return available system memory in bytes, or None if unavailable."""
+    try:
+        return int(psutil.virtual_memory().available)
+    except Exception:
+        return None
+
+
 def compute_file_hashes(file: Path) -> tuple[str, str, float]:
-    """Compute (blake3_hex, sha256_hex) for a single file."""
+    """Compute (blake3_hex, sha256_hex, elapsed_seconds) for a single file."""
     b3_hasher = blake3.blake3()
     sha256_hasher = hashlib.sha256()
     start = time.monotonic()
+
+    file_size = file.stat().st_size
+    available_ram = _get_available_ram_bytes()
+    read_all = available_ram is not None and file_size < available_ram
+
     with open(file, "rb") as f:
-        while chunk := f.read(CHUNK_SIZE):
-            b3_hasher.update(chunk)
-            sha256_hasher.update(chunk)
+        if read_all:
+            data = f.read()
+            if data:
+                b3_hasher.update(data)
+                sha256_hasher.update(data)
+            del data
+        else:
+            while chunk := f.read(CHUNK_SIZE):
+                b3_hasher.update(chunk)
+                sha256_hasher.update(chunk)
 
     return b3_hasher.hexdigest(), sha256_hasher.hexdigest(), (time.monotonic() - start)
+
+
+def run_hash_with_spinner(
+    file: Path,
+    file_size: int,
+    idx: int,
+    total_count: int,
+    idx_width: int,
+    total_read: int,
+    total_process_size: int,
+    overall_size_width: int,
+    human_total: str,
+    start_time: float,
+    inner_start_time: float,
+    braille_step: int,
+    proc_str: str,
+    print_lock: threading.Lock,
+    interval: float = 0.12,
+) -> tuple[str, str]:
+    """Run hash while animating the Braille ripple on the current terminal line."""
+    stop_event = threading.Event()
+    step = braille_step
+
+    def _animate() -> None:
+        nonlocal step
+        overall_pct = format_percentage(total_read, total_process_size)
+        overall_bar = render_braille_bar(total_read, total_process_size)
+        while not stop_event.wait(interval):
+            step += BRAILLE_INCREMENT
+            proc_status = format_status(
+                f"{proc_str} {render_braille_row(step)}", STATUS_WIDTH
+            )
+            elapsed = time.monotonic() - start_time
+            inner_elapsed: float = time.monotonic() - inner_start_time
+
+            line = (
+                f"{format_duration(elapsed)}{format_duration(inner_elapsed)}"
+                f"[{idx:>{idx_width}}/{total_count}]{format_size(total_read):>{overall_size_width}}/{human_total}"
+                f"{overall_pct}[{overall_bar}]|"
+                f"{format_size(file_size):>{overall_size_width}} "
+                f"| {proc_status} | {file.name}"
+            )
+            with print_lock:
+                print(
+                    line,
+                    end="\r",
+                    flush=True,
+                )
+
+    anim_thread = threading.Thread(target=_animate, daemon=True)
+    anim_thread.start()
+    try:
+        b3_digest, sha256_digest, elapse = compute_file_hashes(file)
+    finally:
+        stop_event.set()
+        anim_thread.join()
+
+    return b3_digest, sha256_digest
 
 
 def finalize_file_result(
@@ -361,12 +441,13 @@ def main():
                     file_bar = render_barcode_bar(file_size, file_size)
                     file_pct = format_percentage(file_size, file_size)
                     human_file_size = format_size(file_size)
+                    inner_elapse = thread_duration
 
                     print(
-                        f"{format_duration(elapsed)}{format_duration(thread_duration)}"
-                        f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total} "
+                        f"{format_duration(elapsed)}{format_duration(inner_elapse)}"
+                        f"[{idx:>{idx_width}}/{total_count}]{format_size(total_read):>{overall_size_width}}/{human_total} "
                         f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
-                        f"{format_size(file_size):>{overall_size_width}} / {human_file_size:>{overall_size_width}} "
+                        f"{human_file_size:>{overall_size_width}} "
                         f"| {status_text} | {file.name}",
                         flush=True,
                     )
@@ -376,12 +457,8 @@ def main():
 
     for file_size, file in large_files:
         idx += 1
-        b3_hasher = blake3.blake3()
-        sha256_hasher = hashlib.sha256()
 
         human_file_size = format_size(file_size)
-        increment = max(1, file_size // 100)
-        marker = increment
         read = 0
 
         braille_step += BRAILLE_INCREMENT
@@ -399,50 +476,32 @@ def main():
         inner_elapse: float = time.monotonic() - inner_start
         print(
             f"{format_duration(elapsed)}{format_duration(inner_elapse)}"
-            f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total} "
+            f"[{idx:>{idx_width}}/{total_count}]{format_size(total_read):>{overall_size_width}}/{human_total} "
             f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
-            f"{format_size(read):>{overall_size_width}} / {human_file_size:>{overall_size_width}} "
+            f"{human_file_size:>{overall_size_width}} "
             f"| {proc_status} | {file.name}",
             end="\r",
             flush=True,
         )
 
-        with open(file, "rb") as f:
-            while chunk := f.read(CHUNK_SIZE):
-                braille_step += BRAILLE_INCREMENT
-                proc_status = format_status(
-                    f"{proc_str} {render_braille_row(braille_step)}", STATUS_WIDTH
-                )
-
-                chunk_len = len(chunk)
-                read += chunk_len
-                total_read += chunk_len
-                b3_hasher.update(chunk)
-                sha256_hasher.update(chunk)
-
-                elapsed = time.monotonic() - start_time
-
-                if read >= marker or read == file_size:
-                    overall_pct = format_percentage(total_read, total_process_size)
-                    overall_bar = render_braille_bar(total_read, total_process_size)
-                    file_bar = render_barcode_bar(read, file_size)
-                    file_pct = format_percentage(read, file_size)
-                    inner_elapse: float = time.monotonic() - inner_start
-
-                    print(
-                        f"{format_duration(elapsed)}{format_duration(inner_elapse)}"
-                        f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total} "
-                        f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
-                        f"{format_size(read):>{overall_size_width}} / {human_file_size:>{overall_size_width}} "
-                        f"| {proc_status} | {file.name}",
-                        end="\r",
-                        flush=True,
-                    )
-                    marker += increment
-
-        status_text = finalize_file_result(
-            file, b3_hasher.hexdigest(), sha256_hasher.hexdigest()
+        b3_digest, sha256_digest = run_hash_with_spinner(
+            file=file,
+            file_size=file_size,
+            idx=idx,
+            total_count=total_count,
+            idx_width=idx_width,
+            total_read=total_read,
+            total_process_size=total_process_size,
+            overall_size_width=overall_size_width,
+            human_total=human_total,
+            start_time=start_time,
+            inner_start_time=inner_start,
+            braille_step=braille_step,
+            proc_str=proc_str,
+            print_lock=print_lock,
         )
+
+        status_text = finalize_file_result(file, b3_digest, sha256_digest)
 
         elapsed = time.monotonic() - start_time
         overall_pct = format_percentage(total_read, total_process_size)
@@ -453,9 +512,9 @@ def main():
 
         print(
             f"{format_duration(elapsed)}{format_duration(inner_elapse)}"
-            f"[{idx:>{idx_width}}/{total_count}] {format_size(total_read):>{overall_size_width}} / {human_total} "
+            f"[{idx:>{idx_width}}/{total_count}]{format_size(total_read):>{overall_size_width}}/{human_total} "
             f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
-            f"{format_size(read):>{overall_size_width}} / {human_file_size:>{overall_size_width}} "
+            f"{human_file_size:>{overall_size_width}} "
             f"| {status_text} | {file.name}",
             flush=True,
         )
