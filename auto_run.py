@@ -71,7 +71,7 @@ def main():
     if PAR_ERRORED_FILE.exists():
         par_error_load_main()
         par_error_move_main()
-        par_main()
+    par_main()
 
     if HASH_MISSING_FILE.exists():
         rename = True
@@ -85,7 +85,7 @@ def main():
     hasher_main()
     if HASHER_MISSMATCHED_FILE.exists():
         hash_error_move_main()
-        hasher_main()
+    hasher_main()
 
     target_dir = get_target_dir()
     backup_root = get_backup_dir()
