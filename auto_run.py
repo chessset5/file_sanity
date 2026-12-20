@@ -31,16 +31,22 @@ from Parsers.ParChecer.MoveErroredPars import main as par_error_move_main
 
 
 def get_target_dir() -> Path:
-    return Path(cast(str, get_env_val("TARGET_DIR"))).expanduser().resolve()
+    v = get_env_val("TARGET_DIR")
+    p = Path(cast(str, v))
+    return p
 
 
 def get_backup_dir() -> Path:
-    return Path(cast(str, get_env_val("BACKUP_DIR"))).expanduser().resolve()
+    v = get_env_val("BACKUP_DIR")
+    p = Path(cast(str, v))
+    return p
 
 
 def copy_via_teracopy(from_dir: Path, to_dir: Path) -> None:
+    sf = str(from_dir)
+    st = str(to_dir)
     subprocess.Popen(
-        ["TeraCopy.exe", "Copy", str(from_dir), to_dir, "/SkipAll"],
+        ["TeraCopy.exe", "Copy", sf, st, "/SkipAll"],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
