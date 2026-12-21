@@ -18,6 +18,7 @@ PAR_ADDED_FILE: WindowsPath = PAR_DATA_DIR / ".parchecker.added"
 PAR_ERRORED_FILE: WindowsPath = PAR_DATA_DIR / ".parchecker.errored"
 PAR_FILE_CACHE_FILE: WindowsPath = PAR_DATA_DIR / ".parchecker.files.csv"
 
+
 from extras.formatter.time import format_duration
 from extras.get_env import get_env_val
 from extras.pushover import can_send, send_pushover_notification
@@ -53,6 +54,21 @@ def copy_via_teracopy(from_dir: Path, to_dir: Path) -> None:
         creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP,
         close_fds=True,
     )
+
+
+def clear_errors():
+    # cleanup errored files
+    for zf in [PAR_ERRORED_FILE, HASH_MISSING_FILE]:
+        zero_file: list[Path] = []
+        zero_file.append(zf)
+        for f in zf.parent.iterdir():
+            if f.name.endswith("0") and f.name.startswith(zf.name):
+                zero_file.append(f)
+        for f in zero_file:
+            if f.exists():
+                txt = f.read_text().strip()
+                if not txt:
+                    f.unlink()
 
 
 def main():
@@ -92,7 +108,7 @@ def main():
     copy_via_teracopy(target_dir, backup_root)
 
 
-if __name__ == "__main__":
+def run():
     start = time.monotonic()
     start_local = get_local_datetime_ns()
     start_global = get_utc_datetime_ns()
@@ -100,6 +116,7 @@ if __name__ == "__main__":
     msg_e = ""
     try:
         main()
+        clear_errors()
     except Exception as e:
         msg_e = str(e)
 
@@ -117,7 +134,9 @@ if __name__ == "__main__":
 
     if can_send():
         send_pushover_notification(
-            message=msg,
-            title="Script Complete",
-            priority=2 if msg_e else 0,
+            message=msg, title="Script Complete", priority=1 if msg_e else 0
         )
+
+
+if __name__ == "__main__":
+    run()
