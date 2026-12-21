@@ -322,7 +322,7 @@ def run_hash_with_spinner(
             line = (
                 f"hash: {format_duration(elapsed)}{format_duration(inner_elapsed)}"
                 f"[{idx:>{idx_width}}/{total_count}]{format_size(total_read):>{overall_size_width}}/{human_total} "
-                f"{overall_pct} [{overall_bar}]|"
+                f"{overall_pct} [{overall_bar}] |"
                 f"{format_size(file_size):>{overall_size_width}} "
                 f"| {proc_status} | {file.name}"
             )
