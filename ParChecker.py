@@ -342,7 +342,7 @@ def run_par2_with_spinner(
             overall_pct = format_percentage(total_read, total_process_size)
             overall_bar = render_braille_bar(total_read, total_process_size)
             line = (
-                f"{format_duration(elapsed)} {format_duration(inner_elapsed)} "
+                f"par: {format_duration(elapsed)} {format_duration(inner_elapsed)} "
                 f"[{idx:>{idx_width}}/{total_count}] "
                 f"{format_size(total_read):>{overall_size_width}} / {human_total} "
                 f"{overall_pct} [{overall_bar}] | {format_size(file_size):>{overall_size_width}} "
@@ -446,7 +446,7 @@ def main() -> None:
                     overall_bar = render_braille_bar(total_read, total_process_size)
 
                     print(
-                        f"{format_duration(elapsed)} "
+                        f"par: {format_duration(elapsed)} "
                         f"[{idx:>{idx_width}}/{total_count}] "
                         f"{format_size(total_read):>{overall_size_width}} / {human_total} "
                         f"{overall_pct} [{overall_bar}] | {format_size(file_size):>{overall_size_width}} "
@@ -469,7 +469,7 @@ def main() -> None:
         elapsed = time.monotonic() - start_time
         inner_elapsed: float = time.monotonic() - inner_start_time
         initial_line: str = (
-            f"{format_duration(elapsed)} {format_duration(inner_elapsed)} "
+            f"par: {format_duration(elapsed)} {format_duration(inner_elapsed)} "
             f"[{idx:>{idx_width}}/{total_count}] "
             f"{format_size(total_read):>{overall_size_width}} / {human_total} "
             f"{overall_pct} [{overall_bar}] | {format_size(file_size):>{overall_size_width}} "
@@ -504,7 +504,7 @@ def main() -> None:
         overall_bar = render_braille_bar(total_read, total_process_size)
 
         final_line = (
-            f"{format_duration(elapsed)} {format_duration(inner_elapsed)} "
+            f"par: {format_duration(elapsed)} {format_duration(inner_elapsed)} "
             f"[{idx:>{idx_width}}/{total_count}] "
             f"{format_size(total_read):>{overall_size_width}} / {human_total} "
             f"{overall_pct} [{overall_bar}] | {format_size(file_size):>{overall_size_width}} "

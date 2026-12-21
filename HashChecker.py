@@ -320,8 +320,8 @@ def run_hash_with_spinner(
             inner_elapsed: float = time.monotonic() - inner_start_time
 
             line = (
-                f"{format_duration(elapsed)}{format_duration(inner_elapsed)}"
-                f"[{idx:>{idx_width}}/{total_count}]{format_size(total_read):>{overall_size_width}}/{human_total}"
+                f"hash: {format_duration(elapsed)}{format_duration(inner_elapsed)}"
+                f"[{idx:>{idx_width}}/{total_count}]{format_size(total_read):>{overall_size_width}}/{human_total} "
                 f"{overall_pct}[{overall_bar}]|"
                 f"{format_size(file_size):>{overall_size_width}} "
                 f"| {proc_status} | {file.name}"
@@ -440,15 +440,15 @@ def main():
                     elapsed: float = time.monotonic() - start_time
                     overall_pct = format_percentage(total_read, total_process_size)
                     overall_bar = render_braille_bar(total_read, total_process_size)
-                    file_bar = render_barcode_bar(file_size, file_size)
-                    file_pct = format_percentage(file_size, file_size)
+                    # file_bar = render_barcode_bar(file_size, file_size)
+                    # file_pct = format_percentage(file_size, file_size)
                     human_file_size = format_size(file_size)
                     inner_elapse = thread_duration
 
                     print(
-                        f"{format_duration(elapsed)}{format_duration(inner_elapse)}"
+                        f"hash: {format_duration(elapsed)}{format_duration(inner_elapse)}"
                         f"[{idx:>{idx_width}}/{total_count}]{format_size(total_read):>{overall_size_width}}/{human_total} "
-                        f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
+                        f"{overall_pct} [{overall_bar}] | "
                         f"{human_file_size:>{overall_size_width}} "
                         f"| {status_text} | {file.name}",
                         flush=True,
@@ -461,7 +461,7 @@ def main():
         idx += 1
 
         human_file_size = format_size(file_size)
-        read = 0
+        # read = 0
 
         braille_step += BRAILLE_INCREMENT
         proc_status = format_status(
@@ -471,15 +471,15 @@ def main():
         elapsed = time.monotonic() - start_time
         overall_pct: str = format_percentage(total_read, total_process_size)
         overall_bar: str = render_braille_bar(total_read, total_process_size)
-        file_bar: str = render_barcode_bar(0, file_size)
-        file_pct: str = format_percentage(0, file_size)
+        # file_bar: str = render_barcode_bar(0, file_size)
+        # file_pct: str = format_percentage(0, file_size)
 
         inner_start: float = time.monotonic()
         inner_elapse: float = time.monotonic() - inner_start
         print(
-            f"{format_duration(elapsed)}{format_duration(inner_elapse)}"
+            f"hash: {format_duration(elapsed)}{format_duration(inner_elapse)}"
             f"[{idx:>{idx_width}}/{total_count}]{format_size(total_read):>{overall_size_width}}/{human_total} "
-            f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
+            f"{overall_pct} [{overall_bar}] | "
             f"{human_file_size:>{overall_size_width}} "
             f"| {proc_status} | {file.name}",
             end="\r",
@@ -508,14 +508,14 @@ def main():
         elapsed = time.monotonic() - start_time
         overall_pct = format_percentage(total_read, total_process_size)
         overall_bar = render_braille_bar(total_read, total_process_size)
-        file_bar = render_barcode_bar(read, file_size)
-        file_pct = format_percentage(read, file_size)
+        # file_bar = render_barcode_bar(read, file_size)
+        # file_pct = format_percentage(read, file_size)
         inner_elapse: float = time.monotonic() - inner_start
 
         print(
-            f"{format_duration(elapsed)}{format_duration(inner_elapse)}"
+            f"hash: {format_duration(elapsed)}{format_duration(inner_elapse)}"
             f"[{idx:>{idx_width}}/{total_count}]{format_size(total_read):>{overall_size_width}}/{human_total} "
-            f"{overall_pct} [{overall_bar}] | [{file_bar}] {file_pct} "
+            f"{overall_pct} [{overall_bar}] | "
             f"{human_file_size:>{overall_size_width}} "
             f"| {status_text} | {file.name}",
             flush=True,
