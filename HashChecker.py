@@ -365,7 +365,8 @@ def finalize_file_result(
 
 def main():
     print()
-    print("Starting Mass Hash")
+    spacer = 52
+    print(("=" * spacer) + " " + "Starting Mass Hash" + " " + ("=" * spacer))
 
     print("preprocessing...", flush=True)
     target_dir: Path = get_target_dir()
@@ -455,7 +456,6 @@ def main():
                         flush=True,
                     )
 
-    spacer = 52
     print(("=" * spacer) + " big files " + ("=" * spacer))
 
     for file_size, file in large_files:

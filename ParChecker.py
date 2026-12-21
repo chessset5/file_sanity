@@ -364,7 +364,8 @@ def run_par2_with_spinner(
 
 def main() -> None:
     print()
-    print("Starting Mass Par")
+    spacer = 52
+    print(("=" * spacer) + " " + "Starting Mass Par" + " " + ("=" * spacer))
     print("preprocessing...", flush=True)
     par2_bin = resolve_par2_binary()
     target_dir: Path = get_target_dir()
@@ -454,6 +455,7 @@ def main() -> None:
                         f"| {status_text} | {file.name}",
                         flush=True,
                     )
+    print(("=" * spacer) + " big files " + ("=" * spacer))
 
     for file_size, file in large_files:
         idx += 1
