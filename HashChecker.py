@@ -317,14 +317,15 @@ def run_hash_with_spinner(
                 f"{proc_str} {render_braille_row(step)}", STATUS_WIDTH
             )
             elapsed = time.monotonic() - start_time
-            inner_elapsed: float = time.monotonic() - inner_start_time
+            inner_elapse: float = time.monotonic() - inner_start_time
+            status_text = proc_status
 
             line = (
-                f"hash: {format_duration(elapsed)}{format_duration(inner_elapsed)}"
+                f"hash: {format_duration(elapsed)}{format_duration(inner_elapse)}"
                 f"[{idx:>{idx_width}}/{total_count}]{format_size(total_read):>{overall_size_width}}/{human_total} "
                 f"{overall_pct} [{overall_bar}] |"
                 f"{format_size(file_size):>{overall_size_width}} "
-                f"| {proc_status} | {file.name}"
+                f"| {status_text} | {file.name}"
             )
             with print_lock:
                 print(
@@ -447,14 +448,19 @@ def main():
                     human_file_size = format_size(file_size)
                     inner_elapse = thread_duration
 
-                    print(
+                    line = (
                         f"hash: {format_duration(elapsed)}{format_duration(inner_elapse)}"
                         f"[{idx:>{idx_width}}/{total_count}]{format_size(total_read):>{overall_size_width}}/{human_total} "
-                        f"{overall_pct} [{overall_bar}] | "
-                        f"{human_file_size:>{overall_size_width}} "
-                        f"| {status_text} | {file.name}",
-                        flush=True,
+                        f"{overall_pct} [{overall_bar}] |"
+                        f"{format_size(file_size):>{overall_size_width}} "
+                        f"| {status_text} | {file.name}"
                     )
+                    with print_lock:
+                        print(
+                            line,
+                            end="\r",
+                            flush=True,
+                        )
 
     print(("=" * spacer) + " big files " + ("=" * spacer))
 
@@ -513,14 +519,19 @@ def main():
         # file_pct = format_percentage(read, file_size)
         inner_elapse: float = time.monotonic() - inner_start
 
-        print(
+        line = (
             f"hash: {format_duration(elapsed)}{format_duration(inner_elapse)}"
             f"[{idx:>{idx_width}}/{total_count}]{format_size(total_read):>{overall_size_width}}/{human_total} "
-            f"{overall_pct} [{overall_bar}] | "
-            f"{human_file_size:>{overall_size_width}} "
-            f"| {status_text} | {file.name}",
-            flush=True,
+            f"{overall_pct} [{overall_bar}] |"
+            f"{format_size(file_size):>{overall_size_width}} "
+            f"| {status_text} | {file.name}"
         )
+        with print_lock:
+            print(
+                line,
+                end="\r",
+                flush=True,
+            )
 
 
 if __name__ == "__main__":
