@@ -364,6 +364,7 @@ def finalize_file_result(
 
 
 def main():
+    print()
     print("Starting Mass Hash")
 
     print("preprocessing...", flush=True)

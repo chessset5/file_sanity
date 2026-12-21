@@ -363,6 +363,7 @@ def run_par2_with_spinner(
 
 
 def main() -> None:
+    print()
     print("Starting Mass Par")
     print("preprocessing...", flush=True)
     par2_bin = resolve_par2_binary()
